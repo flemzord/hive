@@ -5,7 +5,7 @@
 
   outputs = { nixpkgs, ... }:
     let
-      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      systems = [ "x86_64-linux" "aarch64-linux" ];
     in
     {
       devShells = nixpkgs.lib.genAttrs systems (system:

@@ -1,11 +1,16 @@
 # Développement
 
+Le serveur et le CLI ciblent Linux. Sur macOS, effectuez les étapes ci-dessous
+dans une VM Linux. Le CLI exige un `XDG_RUNTIME_DIR` privé sur `tmpfs` pour
+stocker ses identifiants. Le serveur utilise `openat2` pour sécuriser le
+nettoyage des sauvegardes interrompues.
+
 Le projet utilise Go 1.26 et SQLite embarqué. Les scripts Spec Kit gardent la
 spécification, le modèle et les [contrats v1](../specs/001-incident-coordination/contracts/http-v1.md).
 Le service sert l’API et les ressources web depuis le même binaire. Le CLI se compile
 séparément.
 
-Avec les flakes Nix activés, lancez `nix develop` depuis la racine pour
+Sous Linux, avec les flakes Nix activés, lancez `nix develop` depuis la racine pour
 disposer de Go 1.26, Node.js et `sqlite3`. Si le hook direnv est déjà configuré
 dans votre shell, lancez `direnv allow` une fois pour charger cet environnement
 automatiquement à l’entrée dans le dépôt.
