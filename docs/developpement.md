@@ -9,8 +9,8 @@ spécification, le modèle et les [contrats v1](../specs/001-incident-coordinati
 Le service sert l’API et les ressources web depuis le même binaire. Le CLI se compile
 séparément.
 
-Le flake fournit Go 1.26, Node.js et `sqlite3` sous Linux (x86-64 et ARM64) et
-macOS (Apple Silicon). Lancez `nix develop` depuis la racine ou `direnv allow`
+Le flake fournit Go 1.26, GoReleaser, Node.js et `sqlite3` sous Linux (x86-64
+et ARM64) et macOS (Apple Silicon). Lancez `nix develop` depuis la racine ou `direnv allow`
 si le hook direnv est configuré. Sur Windows et sur les Mac Intel, installez
 Go 1.26 directement sur l’hôte. Node.js sert uniquement aux tests JavaScript.
 
@@ -67,3 +67,24 @@ devant lui pour le navigateur, inscrivez le callback OIDC correspondant, puis pr
 `./bin/coord-server init-db --config /chemin/prive/coord.toml` et
 `./bin/coord-server serve --config /chemin/prive/coord.toml`. Les paramètres sont
 décrits dans le [guide d’exploitation](exploitation.md).
+
+## Préparer une release
+
+Depuis la racine du dépôt, lancez ces commandes dans le shell Nix ou avec
+Go 1.26 et GoReleaser installés sur l’hôte :
+
+```sh
+goreleaser check
+goreleaser release --snapshot --clean
+```
+
+Le build local génère dans `dist/` une archive par plateforme et un fichier
+`checksums.txt`. Chaque archive contient `coord` et `coord-server`, compilés
+sans CGO pour Linux, macOS ou Windows, en x86-64 (`amd64`) ou ARM64.
+Les archives sont au format `.tar.gz` sous Linux et macOS, et `.zip` sous Windows.
+
+La CI vérifie aussi la génération des archives sur les PR et sur `main`.
+Pour publier, poussez un tag SemVer tel que `v0.1.0` sur un commit validé de
+`main`. GitHub Actions publie les archives et leurs sommes SHA-256 dans
+GitHub Releases après le succès des tests sur les trois systèmes. Un tag tel
+que `v0.1.0-rc.1` produit une préversion.

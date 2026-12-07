@@ -14,7 +14,7 @@
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs; [ go_1_26 nodejs sqlite ];
+            packages = with pkgs; [ go_1_26 goreleaser nodejs sqlite ];
             GOTOOLCHAIN = "local";
           };
         });
