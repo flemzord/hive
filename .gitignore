@@ -1,0 +1,14 @@
+/bin/
+/vendor/
+*.test
+*.out
+*.exe
+.env
+.env.*
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
