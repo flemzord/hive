@@ -3,8 +3,17 @@
 Le service exporte en option vers un collecteur OTLP HTTPS contrôlé par Formance.
 Les signaux applicatifs utilisent `coord.operation.duration` et
 `coord.operation.total`, avec des dimensions bornées par composant et résultat.
-Les requêtes PostgreSQL produisent le même couple compteur et durée. Les attributs
-n’incluent ni identifiants d’incident, ni paramètres SQL, ni charges utiles.
+Les opérations SQLite utilisent `component=sqlite` avec `operation=acquire`,
+`transaction` ou `backup`. Les parcours d’identité utilisent
+`identity_acquire` pour l’obtention de la connexion ou de l’écrivain,
+`identity_transaction` pour les sessions, l’appairage et les délégations, et
+`identity_read` pour la recherche de la session ou de la délégation par empreinte
+lors de l’authentification.
+Les résultats de stockage incluent la contention, le délai dépassé, le disque
+plein et l’erreur d’E/S. Une décision d’accès ou d’appairage attendue figure dans
+le résultat HTTP du parcours. `component=wakeups` mesure la lecture différée et
+son résultat. Les attributs omettent les identifiants, les chemins, le SQL et le
+contenu des requêtes.
 
 Les traces d’exploitation restent distinctes de l’audit d’accès attribué en base.
 L’export de télémétrie n’est pas requis pour servir une requête.

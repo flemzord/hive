@@ -1,6 +1,8 @@
 package coord
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -75,6 +77,28 @@ func TestTelemetryRecordsRouteWithoutRequestData(t *testing.T) {
 	for _, attribute := range spans[0].Attributes() {
 		if strings.Contains(attribute.Value.Emit(), "fixture-") {
 			t.Fatal("trace contains a request-specific fixture value")
+		}
+	}
+}
+
+func TestStorageTelemetryClassifiesFailureWithoutErrorText(t *testing.T) {
+	recorded := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorded))
+	meter := sdkmetric.NewMeterProvider().Meter("test")
+	count, _ := meter.Int64Counter("test.count")
+	duration, _ := meter.Float64Histogram("test.duration")
+	instrument := &Telemetry{tracer: tp.Tracer("test"), count: count, duration: duration}
+	instrument.Storage(t.Context(), "acquire", time.Millisecond, fmt.Errorf("private location: %w", context.DeadlineExceeded))
+	spans := recorded.Ended()
+	if len(spans) != 1 || spans[0].Name() != "coord.sqlite" {
+		t.Fatal("expected a storage span")
+	}
+	if !slices.Contains(spans[0].Attributes(), attribute.String("outcome", "timeout")) {
+		t.Fatal("expected a bounded timeout outcome")
+	}
+	for _, attr := range spans[0].Attributes() {
+		if strings.Contains(attr.Value.Emit(), "private location") {
+			t.Fatal("trace exposes the storage error text")
 		}
 	}
 }

@@ -20,6 +20,11 @@ var sensitive = regexp.MustCompile(
 		`|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`,
 )
 
+var identifier = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+
+// ValidID checks the identifier format supported by terminal clients.
+func ValidID(value string) bool { return identifier.MatchString(value) }
+
 func Check(fields ...string) error {
 	for _, field := range fields {
 		if len(field) > 16<<10 || !utf8.ValidString(field) {

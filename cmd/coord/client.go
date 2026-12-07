@@ -7,9 +7,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/formancehq/slack-agent/internal/publish"
 )
 
 const requestLimit = 64 << 10
@@ -87,7 +88,6 @@ func (c *client) call(ctx context.Context, method, path string, query url.Values
 	return wireResponse{status: resp.StatusCode, RawMessage: data}, nil
 }
 
-var safeID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 var productCodes = map[string]int{
 	"invalid_input": 400, "invalid_cursor": 400, "invalid_ack": 400,
 	"authentication_required": 401, "write_forbidden": 403, "access_revoked": 403,
@@ -119,7 +119,7 @@ func requestProduct(ctx context.Context, c *client, cmd command, p profile) (any
 	if json.Unmarshal(result.RawMessage, &reply) != nil || productCodes[reply.Error.Code] != result.status {
 		return nil, &failure{Code: "temporarily_unavailable"}
 	}
-	if !safeID.MatchString(reply.Error.RequestID) {
+	if !publish.ValidID(reply.Error.RequestID) {
 		reply.Error.RequestID = ""
 	}
 	return nil, &reply.Error

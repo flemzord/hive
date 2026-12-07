@@ -215,7 +215,7 @@ function appendEntry(entry) {
   byID("entries").append(div);
 }
 
-async function refreshTaskState(id) {
+async function refreshTaskState(id, recheckedThrough = -Infinity) {
   if (thread !== id) return;
   clearTimeout(refreshTimer);
   const generation = ++refreshGeneration;
@@ -234,10 +234,14 @@ async function refreshTaskState(id) {
         `${position.agent_name || position.agent_id} · position ${position.ack_through}`)));
       const now = Date.now();
       const expiries = tasks.filter((task) => task.state === "reserved" && task.expires_at)
-        .map((task) => Date.parse(task.expires_at)).filter((expiry) => expiry > now);
+        .map((task) => Date.parse(task.expires_at)).filter((expiry) => expiry > recheckedThrough);
       const expiry = Math.min(...expiries);
       if (Number.isFinite(expiry)) {
-        refreshTimer = setTimeout(run(() => refreshTaskState(id)), Math.max(100, expiry - now + 100));
+        const delay = expiry <= now ? 0 : expiry - now + 100;
+        // Recheck overdue reservations once, even if the server still sees them as reserved.
+        refreshTimer = setTimeout(run(() => {
+          if (isCurrent()) return refreshTaskState(id, Math.max(expiry, Date.now()));
+        }), delay);
       }
     });
   } catch (error) {
@@ -283,7 +287,7 @@ async function openThread(id, current) {
   byID("heading").textContent = current.title;
   byID("empty").hidden = true;
   byID("incident").hidden = false;
-  showPermissions(current.can_write, current.can_manage_access);
+  showPermissions(space.can_write, space.can_manage_access);
   byID("create-task").hidden = true;
   byID("timeline").hidden = true;
   run(() => refreshTaskState(id))();
@@ -320,17 +324,21 @@ async function chooseSpace() {
   const id = byID("spaces").value;
   const selection = clearSpaceNavigation();
   if (!id) return;
-  const option = byID("spaces").selectedOptions[0];
-  const selected = { id, can_write: option.dataset.write === "true", can_manage_access: option.dataset.manage === "true" };
   const current = () => spaceSelection === selection && byID("spaces").value === id;
-  let threads;
+  let threads, spaces;
   try {
-    threads = await measured("list_threads", () => list(`/spaces/${part(id)}/threads`));
+    [threads, spaces] = await Promise.all([
+      measured("list_threads", () => list(`/spaces/${part(id)}/threads`)),
+      measured("list_spaces", () => list("/spaces")),
+    ]);
   } catch (error) {
     if (current()) throw error;
     return;
   }
   if (!current()) return;
+  const permissions = spaces.find((item) => item.space_id === id);
+  if (!permissions) throw new RequestError("not_found");
+  const selected = { id, can_write: permissions.can_write === true, can_manage_access: permissions.can_manage_access === true };
   space = selected;
   byID("threads").replaceChildren(...threads.map((item) => {
     const link = element("a", item.title);
@@ -468,8 +476,6 @@ run(async () => {
   for (const item of spaces) {
     const option = element("option", item.name);
     option.value = item.space_id;
-    option.dataset.write = item.can_write ?? item.write ?? true;
-    option.dataset.manage = item.can_manage_access ?? item.manage_access ?? false;
     byID("spaces").append(option);
   }
   const id = location.pathname.startsWith("/threads/") ? decodeURIComponent(location.pathname.slice(9)) : "";

@@ -29,9 +29,11 @@ inconnus en entrée. Les corps de requête sont bornés à 64 Kio décodés et l
 
 Les pages de listes et les lots précisent la position suivante lorsqu’il reste des éléments.
 Le curseur d’un lot d’historique est la dernière `seq` effectivement renvoyée, jamais la
-borne haute générale. Les lectures différées enregistrent d’abord leur réveil, puis lisent
-la base. Toute interruption du listener, déconnexion ou expiration de session termine
-l’attente. Le service réévalue l’autorisation avant chaque résultat.
+borne haute générale. Les lectures différées s’abonnent avant leur première lecture.
+Le service réévalue l’autorisation avant chaque résultat. Une perte du mécanisme de réveil
+termine les attentes joignables avec `temporarily_unavailable`. Après une coupure de
+connexion, le client reprend avec le même curseur, la même position confirmée ou la même
+échéance, selon l’opération.
 Une révocation confirmée du droit de lecture termine une attente déjà autorisée avec
 `access_revoked`, même après rétablissement. Une nouvelle requête est évaluée selon
 les droits courants.

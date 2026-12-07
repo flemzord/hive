@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/url"
@@ -14,8 +15,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/formancehq/slack-agent/internal/publish"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/formancehq/slack-agent/internal/storage"
 	"golang.org/x/oauth2"
 )
 
@@ -36,10 +36,16 @@ type Config struct {
 	ClientID            string
 	PublicURL           string
 	AllowHTTPTestIssuer bool
+	Wake                func(space string)
+	StorageTelemetry    func(context.Context, string, time.Duration, error)
+	Bootstrap           BootstrapSpace
 }
 
 type Service struct {
-	pool                     *pgxpool.Pool
+	db                       *sql.DB
+	wake                     func(space string)
+	storageTelemetry         func(context.Context, string, time.Duration, error)
+	bootstrap                BootstrapSpace
 	issuer, origin           string
 	oauth                    oauth2.Config
 	verifier                 *oidc.IDTokenVerifier
@@ -65,7 +71,10 @@ type loginAttempt struct {
 	expires         time.Time
 }
 
-func New(ctx context.Context, pool *pgxpool.Pool, cfg Config) (*Service, error) {
+func New(ctx context.Context, db *sql.DB, cfg Config) (*Service, error) {
+	if err := cfg.Bootstrap.Validate(); err != nil {
+		return nil, err
+	}
 	public, err := url.Parse(cfg.PublicURL)
 	if err != nil || public.Scheme != "https" || public.Host == "" || public.User != nil ||
 		(public.Path != "" && public.Path != "/") || public.RawQuery != "" || public.Fragment != "" {
@@ -103,7 +112,8 @@ func New(ctx context.Context, pool *pgxpool.Pool, cfg Config) (*Service, error) 
 	}
 	endpoint.AuthStyle = oauth2.AuthStyleInParams
 	return &Service{
-		pool: pool, issuer: cfg.IssuerURL, origin: origin, httpClient: httpClient, verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
+		db: db, wake: cfg.Wake, storageTelemetry: cfg.StorageTelemetry, bootstrap: cfg.Bootstrap,
+		issuer: cfg.IssuerURL, origin: origin, httpClient: httpClient, verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		oauth:  oauth2.Config{ClientID: cfg.ClientID, Endpoint: endpoint, RedirectURL: origin + "/auth/callback", Scopes: []string{oidc.ScopeOpenID, "profile"}},
 		logins: make(map[string]loginAttempt),
 	}, nil
@@ -166,32 +176,40 @@ func (s *Service) FinishLogin(ctx context.Context, state, browserProof, code str
 	return s.createSession(ctx, idToken.Issuer, idToken.Subject, claims.Name)
 }
 
-func (s *Service) createSession(ctx context.Context, issuer, subject, name string) (string, error) {
+func (s *Service) createSession(ctx context.Context, issuer, subject, name string) (_ string, err error) {
 	if name == "" || len(name) > 160 || publish.Check(name) != nil {
 		name = "Utilisateur"
 	}
-	tx, err := s.pool.Begin(ctx)
+	ctx, cancel := context.WithTimeout(ctx, storage.OperationTimeout)
+	defer cancel()
+	tx, err := s.beginStorage(ctx)
 	if err != nil {
-		return "", ErrUnavailable
+		return "", err
 	}
-	defer tx.Rollback(ctx)
+	defer s.finishStorage(ctx, tx, time.Now(), &err)
+	now := time.Now()
 	var personID string
-	err = tx.QueryRow(ctx, `INSERT INTO people(person_id,issuer,subject,display_name) VALUES($1,$2,$3,$4)
+	err = tx.QueryRowContext(ctx, `INSERT INTO people(person_id,issuer,subject,display_name) VALUES(?1,?2,?3,?4)
 		ON CONFLICT (issuer,subject) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING person_id`, rand.Text(), issuer, subject, name).Scan(&personID)
 	if err != nil {
-		return "", ErrUnavailable
+		return "", err
+	}
+	if issuer == s.issuer {
+		if err := s.bootstrap.provision(ctx, tx, now, personID, subject); err != nil {
+			return "", err
+		}
 	}
 	bearer := rand.Text()
 	hash := digest(bearer)
-	if _, err := tx.Exec(ctx, `INSERT INTO sessions(session_id,person_id,token_hash,expires_at)
-		VALUES($1,$2,$3,clock_timestamp()+interval '30 minutes')`, rand.Text(), personID, hash[:]); err != nil {
-		return "", ErrUnavailable
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(session_id,person_id,token_hash,expires_at)
+		VALUES(?1,?2,?3,?4)`, rand.Text(), personID, hash[:], now.Add(30*time.Minute).UnixMicro()); err != nil {
+		return "", err
 	}
-	if err := audit(ctx, tx, personID, "", "", "session_login"); err != nil {
-		return "", ErrUnavailable
+	if err := audit(ctx, tx, now, personID, "", "", "session_login"); err != nil {
+		return "", err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", ErrUnavailable
+	if err := tx.Commit(); err != nil {
+		return "", err
 	}
 	return bearer, nil
 }
@@ -226,32 +244,58 @@ func (s *Service) CheckFormCSRF(r *http.Request, bearer, token string) bool {
 }
 
 func (s *Service) Authenticate(r *http.Request) (Principal, error) {
+	var principal Principal
+	var expiry int64
+	var hash [32]byte
+	var query string
+	var columns []any
 	if auth := r.Header.Get("Authorization"); auth != "" {
 		scheme, token, ok := strings.Cut(auth, " ")
 		if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" || len(token) > 128 {
 			return Principal{}, ErrUnauthenticated
 		}
-		hash := digest(token)
-		var principal Principal
-		err := s.pool.QueryRow(r.Context(), `SELECT grant_id, person_id, agent_id, expires_at FROM grants
-			WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp()`, hash[:]).
-			Scan(&principal.GrantID, &principal.PersonID, &principal.AgentID, &principal.ExpiresAt)
-		return principal, authResult(err)
+		hash = digest(token)
+		query = `SELECT grant_id, person_id, agent_id, expires_at FROM grants
+			WHERE token_hash=?1 AND revoked_at IS NULL`
+		columns = []any{&principal.GrantID, &principal.PersonID, &principal.AgentID, &expiry}
+	} else {
+		cookie, cookieErr := r.Cookie(SessionCookie)
+		if cookieErr != nil || cookie.Value == "" || len(cookie.Value) > 128 {
+			return Principal{}, ErrUnauthenticated
+		}
+		hash = digest(cookie.Value)
+		query = `SELECT session_id, person_id, expires_at FROM sessions WHERE token_hash=?1`
+		columns = []any{&principal.SessionID, &principal.PersonID, &expiry}
 	}
-	cookie, err := r.Cookie(SessionCookie)
-	if err != nil || cookie.Value == "" || len(cookie.Value) > 128 {
+
+	ctx, cancel := context.WithTimeout(r.Context(), storage.OperationTimeout)
+	defer cancel()
+	started := time.Now()
+	conn, err := s.db.Conn(ctx)
+	s.observeStorage(ctx, "identity_acquire", started, err)
+	if err != nil {
+		return Principal{}, ErrUnavailable
+	}
+	defer conn.Close()
+	started = time.Now()
+	err = conn.QueryRowContext(ctx, query, hash[:]).Scan(columns...)
+	observedErr := err
+	if errors.Is(err, sql.ErrNoRows) {
+		observedErr = nil
+	}
+	s.observeStorage(ctx, "identity_read", started, observedErr)
+	if err := authResult(err); err != nil {
+		return Principal{}, err
+	}
+	if expiry <= time.Now().UnixMicro() {
 		return Principal{}, ErrUnauthenticated
 	}
-	hash := digest(cookie.Value)
-	var principal Principal
-	err = s.pool.QueryRow(r.Context(), `SELECT session_id, person_id, expires_at FROM sessions
-		WHERE token_hash=$1 AND expires_at>clock_timestamp()`, hash[:]).
-		Scan(&principal.SessionID, &principal.PersonID, &principal.ExpiresAt)
-	return principal, authResult(err)
+	principal.ExpiresAt = time.UnixMicro(expiry).UTC()
+	return principal, nil
 }
 
 func authResult(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUnauthenticated
 	}
 	if err != nil {
@@ -260,8 +304,8 @@ func authResult(err error) error {
 	return nil
 }
 
-func audit(ctx context.Context, tx pgx.Tx, personID, agentID, spaceID, operation string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO access_audit(audit_id,person_id,agent_id,space_id,operation,outcome)
-		VALUES($1,$2,nullif($3,''),nullif($4,''),$5,'accepted')`, rand.Text(), personID, agentID, spaceID, operation)
+func audit(ctx context.Context, tx *sql.Tx, now time.Time, personID, agentID, spaceID, operation string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO access_audit(audit_id,occurred_at,person_id,agent_id,space_id,operation,outcome)
+		VALUES(?1,?2,?3,nullif(?4,''),nullif(?5,''),?6,'accepted')`, rand.Text(), now.UnixMicro(), personID, agentID, spaceID, operation)
 	return err
 }

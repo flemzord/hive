@@ -2,45 +2,55 @@
 
 ## R1 — Un service avec une base transactionnelle
 
-- **Décision** — Un service Go sur Linux sert l’API JSON et les pages HTML. PostgreSQL est
-  l’unique stockage durable et relaie les signaux de réveil. Un CLI Go utilise la même API.
-- **Motif** — Les écritures concurrentes, les preuves d’attribution et la reprise après
-  redémarrage partagent une transaction. Le stockage, la sauvegarde et la restauration
-  utilisent des outils standards. Go permet de livrer deux exécutables sans environnement
-  d’exécution distinct pour l’interface web.
-- **Alternatives** — SQLite simplifie l’installation locale, mais lie la persistance au
-  stockage du service et demande un choix supplémentaire pour l’isolation et la restauration
-  en exploitation. Redis ou un broker séparé ajouterait un second état à maintenir.
+- **Décision** — Un seul processus Go actif sur Linux sert l’API JSON et les pages HTML.
+  Il utilise SQLite via `database/sql` et le pilote Go `modernc.org/sqlite`. Le CLI
+  continue à utiliser l’API. Le fichier réside sur un volume persistant à système de
+  fichiers local, contrôlé par Formance.
+- **Motif** — Le pilote embarqué préserve la compilation avec `CGO_ENABLED=0` et supprime
+  le service de base de données du déploiement. Le pilote et ses dépendances compilées
+  restent à maintenir. WAL permet les lectures SQLite en parallèle d’une écriture sur le
+  même hôte. Les transactions qui auditent une lecture passent aussi par l’unique écrivain.
+- **Alternatives** — PostgreSQL permet plusieurs instances applicatives et davantage de
+  concurrence en écriture. Si le pilote exige un basculement automatique ou si l’écrivain
+  unique empêche d’atteindre les critères de recette, revoir ce choix. Un broker séparé
+  ajouterait une dépendance d’exécution.
+- **Validation** — Épingler une version du pilote compatible avec le Go du dépôt qui
+  intègre le correctif SQLite du problème de réinitialisation du WAL. Vérifier la
+  compilation sans CGO et l’ouverture de la base avec le binaire livré.
+- **Sources** — [SQLite WAL et correctif](https://www.sqlite.org/wal.html#the_wal_reset_bug),
+  [pilote modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite).
 
 ## R2 — Ordre confirmé, rejeu et réservations
 
-- **Décision** — Sérialiser les mutations d’un fil par verrou transactionnel sur sa ligne,
-  puis attribuer les positions d’historique dans cette transaction. Conserver les clés
-  d’idempotence des mutations confirmées. Chaque acquisition incrémente la génération de
-  réservation. Les opérations du titulaire comparent génération, identité et échéance.
-  Conserver `fsync` et `synchronous_commit` activés pour les écritures confirmées.
-- **Motif** — Une position publiée ne précède jamais une entrée de position inférieure
-  encore susceptible d’être confirmée. L’heure de la base, lue après acquisition du verrou,
-  décide de l’expiration. Une réservation ancienne ne retrouve pas de validité après reprise.
-- **Alternatives** — Les séquences PostgreSQL seules ne suivent pas l’ordre de validation
-  des transactions. Une exclusion en mémoire ne survit pas à un redémarrage.
-- **Sources** — [Verrous PostgreSQL](https://www.postgresql.org/docs/17/explicit-locking.html),
-  [fonctions de séquence](https://www.postgresql.org/docs/17/functions-sequence.html),
-  [fonctions d’horloge](https://www.postgresql.org/docs/17/functions-datetime.html),
-  [durabilité des commits](https://www.postgresql.org/docs/17/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT).
+- **Décision** — Donner aux transactions qui peuvent écrire une seule connexion dédiée
+  et démarrer ces transactions en mode `IMMEDIATE`. Activer WAL, `synchronous=FULL` et
+  `foreign_keys=ON`, avec un délai de verrou borné. Vérifier le mode WAL à l’ouverture
+  et appliquer les réglages propres à une connexion à chaque ouverture de connexion.
+  Autoriser, lire l’horloge UTC du service, muter, attribuer la position et écrire l’audit
+  dans la transaction. Confirmer le résultat après commit.
+- **Motif** — Une position visible appartient à un préfixe confirmé. Le temps passé à
+  attendre l’écrivain compte dans l’expiration des réservations et des délégations.
+  Les opérations d’un ancien titulaire vérifient toujours la génération, l’identité et
+  l’échéance. L’idempotence et l’audit bénéficient du même commit durable que la mutation.
+- **Alternatives** — Une transaction différée qui lit avant d’écrire peut échouer avec
+  `SQLITE_BUSY_SNAPSHOT`. Une exclusion Go seule ne garantit ni la cohérence après
+  redémarrage ni la coordination avec un autre processus.
+- **Sources** — [Transactions SQLite](https://www.sqlite.org/lang_transaction.html),
+  [isolation des transactions](https://www.sqlite.org/isolation.html),
+  [réglages SQLite](https://www.sqlite.org/pragma.html).
 
 ## R3 — Attente et rattrapage
 
-- **Décision** — Garder une requête HTTP ouverte jusqu’au résultat ou à son échéance.
-  Après la mise en écoute PostgreSQL, enregistrer le réveil local avant la première lecture.
-  À chaque réveil, relire les entrées et les droits en base. Une coupure de la connexion
-  d’écoute termine les attentes avec une erreur temporaire récupérable.
-- **Motif** — La base reste la source de vérité. Les signaux ne contiennent aucun message.
-  La même position confirmée sert pour la lecture, la reprise et la transition vers l’attente.
+- **Décision** — Réutiliser le réveil local par espace. Abonner l’attente avant sa première
+  lecture et publier un signal après chaque commit qui change l’état attendu, y compris
+  lors d’une révocation d’accès ou de délégation. Relire le journal et les droits à chaque
+  réveil et à l’échéance. Libérer la transaction et sa connexion pendant l’attente HTTP.
+- **Motif** — Les signaux ne contiennent aucun message et peuvent être regroupés.
+  Le journal durable permet le rattrapage si le processus s’arrête après commit avant
+  d’envoyer le signal. Une lecture finale attend la transaction d’une réponse acceptée
+  avant l’échéance, dans la limite du budget de contention.
 - **Alternatives** — L’interrogation périodique charge inutilement l’outil en incident.
   Un canal WebSocket ou un journal de messages séparé ajoute un protocole ou un stockage.
-- **Sources** — [Initialisation de LISTEN](https://www.postgresql.org/docs/17/sql-listen.html),
-  [livraison transactionnelle de NOTIFY](https://www.postgresql.org/docs/17/sql-notify.html).
 
 ## R4 — Identité et continuité
 
@@ -86,10 +96,33 @@
   Trois intégrations natives séparées augmenteraient la maintenance sans changer le contrat.
 - **Validation de déploiement** — Séparer l’adresse, le déploiement, la base, ses sauvegardes
   et le chemin de télémétrie de la production diagnostiquée. Vérifier la disponibilité
-  de l’émetteur, du DNS et du TLS sur le réseau de coordination. Les comptes d’essai,
-  règles de détection et preuves d’exercice sont des critères de recette, pas des
-  capacités d’infrastructure déjà vérifiées.
+  de l’émetteur, du DNS et du TLS sur le réseau de coordination. Vérifier aussi les comptes
+  d’essai et les règles de détection pendant la recette Formance.
 - **Sources** — [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html),
   [OpenTelemetry : données sensibles](https://opentelemetry.io/docs/security/handling-sensitive-data/),
   [permissions Claude Code](https://code.claude.com/docs/en/permissions),
   [autorisations Codex](https://developers.openai.com/codex/agent-approvals-security).
+
+## R6 — Sauvegarde, restauration et bascule
+
+- **Décision** — Produire un instantané cohérent en ligne avec l’API de sauvegarde
+  SQLite depuis le processus actif, sur demande de l’opérateur via `SIGUSR1`, vers un
+  fichier temporaire privé sur stockage chiffré. Vérifier et synchroniser le fichier
+  avant de publier la sauvegarde vers
+  un emplacement chiffré dans un domaine de panne distinct. Restreindre l’accès aux
+  mêmes opérateurs autorisés que pour le volume actif. Tester la restauration sur
+  un répertoire isolé avant toute promotion.
+- **Motif** — Une sauvegarde SQLite en ligne intègre les transactions visibles dans
+  le journal WAL. Une sauvegarde par étapes permet de borner l’impact sur l’écrivain
+  et d’abandonner l’essai si des écritures soutenues empêchent sa progression. Après
+  perte du volume, le dernier instantané vérifié fixe la borne des données récupérables.
+- **Alternatives** — `VACUUM INTO` produit aussi un instantané valide, avec une opération
+  de copie complète à dimensionner. Copier une base à l’arrêt implique une interruption
+  de service et la prise en compte du WAL. Le fichier principal seul peut omettre des
+  commits lorsque WAL est actif.
+- **Bascule** — L’historique du dépôt atteste des fixtures PostgreSQL. Vérifier les
+  déploiements et les données avec l’exploitation. Une installation SQLite neuve est
+  le chemin prévu si l’inventaire confirme l’absence de données à conserver. Toute donnée
+  durable à conserver requiert un plan de transfert et de retour validé avant la bascule.
+- **Sources** — [SQLite Online Backup API](https://www.sqlite.org/backup.html),
+  [fichiers WAL et persistance](https://www.sqlite.org/wal.html#the_wal_file).

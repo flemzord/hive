@@ -3,7 +3,7 @@
 package integration
 
 import (
-	"context"
+	"bytes"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -23,20 +22,18 @@ import (
 
 	"github.com/formancehq/slack-agent/internal/httpapi"
 	"github.com/formancehq/slack-agent/internal/identity"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestBrowserApprovalAndAgentRevocation(t *testing.T) {
 	const origin = "https://coord.example.invalid"
-	db := isolatedIdentityDatabase(t)
+	db := newSQLiteFixture(t)
 	fake := newLoginIssuer(t)
-	_, err := db.Exec(t.Context(), `INSERT INTO people(person_id,issuer,subject,display_name) VALUES('engineer',$1,'fake-subject','Ingénieure')`, fake.server.URL)
+	_, err := db.ExecContext(t.Context(), `INSERT INTO people(person_id,issuer,subject,display_name) VALUES('engineer',?,'fake-subject','Ingénieure')`, fake.server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(t.Context(), `INSERT INTO spaces VALUES('space-a','Incident A'),('space-b','Incident B');
-	INSERT INTO memberships VALUES('space-a','engineer',true,true,true)`)
+	_, err = db.ExecContext(t.Context(), `INSERT INTO spaces VALUES('space-a','Incident A'),('space-b','Incident B');
+	INSERT INTO memberships(space_id,person_id,can_read,can_write,can_manage_access) VALUES('space-a','engineer',1,1,1)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,13 +131,33 @@ func TestBrowserApprovalAndAgentRevocation(t *testing.T) {
 	case <-t.Context().Done():
 		t.Fatal(t.Context().Err())
 	}
-	redeemed := exchange()
+	readyToExchange := make(chan struct{})
+	exchanges := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() {
+			<-readyToExchange
+			exchanges <- exchange()
+		}()
+	}
+	close(readyToExchange)
+	redeemed, repeated := <-exchanges, <-exchanges
+	if redeemed.Code != http.StatusOK {
+		redeemed, repeated = repeated, redeemed
+	}
 	var token identity.DeviceToken
 	if redeemed.Code != http.StatusOK || json.Unmarshal(redeemed.Body.Bytes(), &token) != nil || token.ExpiresIn != 900 || token.AgentID == "" {
 		t.Fatalf("token issue: %d %s", redeemed.Code, redeemed.Body.String())
 	}
-	if repeated := exchange(); repeated.Code != http.StatusBadRequest || !strings.Contains(repeated.Body.String(), "expired_token") {
-		t.Fatalf("device code replay: %d %s", repeated.Code, repeated.Body.String())
+	var persistedDigest []byte
+	if err := db.QueryRowContext(t.Context(), "SELECT token_hash FROM grants").Scan(&persistedDigest); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte(token.Token))
+	if !bytes.Equal(persistedDigest, digest[:]) || bytes.Equal(persistedDigest, []byte(token.Token)) {
+		t.Fatal("SQLite did not retain only the issued token's digest")
+	}
+	if repeated.Code != http.StatusBadRequest || !strings.Contains(repeated.Body.String(), "expired_token") {
+		t.Fatalf("concurrent device code exchange must issue only one grant: %d %s", repeated.Code, repeated.Body.String())
 	}
 	agent := request(http.MethodGet, "/test", nil)
 	agent.Header.Set("Authorization", "Bearer "+token.Token)
@@ -161,49 +178,6 @@ func TestBrowserApprovalAndAgentRevocation(t *testing.T) {
 	}
 }
 
-func isolatedIdentityDatabase(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	url := os.Getenv("COORD_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("COORD_TEST_DATABASE_URL is required for PostgreSQL integration")
-	}
-	admin, err := pgxpool.New(t.Context(), url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema := pgx.Identifier{"coord_identity_" + strings.ToLower(rand.Text())}.Sanitize()
-	if _, err := admin.Exec(t.Context(), "CREATE SCHEMA "+schema); err != nil {
-		admin.Close()
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		defer admin.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := admin.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-	conf, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf.ConnConfig.RuntimeParams["search_path"] = schema
-	db, err := pgxpool.NewWithConfig(t.Context(), conf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	migration, err := os.ReadFile("../../cmd/coord-server/migrations/001_access.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(t.Context(), string(migration)); err != nil {
-		t.Fatal(err)
-	}
-	return db
-}
-
 type loginIssuer struct {
 	server           *httptest.Server
 	mu               sync.Mutex
@@ -218,6 +192,11 @@ func (i *loginIssuer) setAuthorization(params url.Values) {
 
 func newLoginIssuer(t *testing.T) *loginIssuer {
 	t.Helper()
+	return startLoginIssuer(t, false)
+}
+
+func startLoginIssuer(t *testing.T, tls bool) *loginIssuer {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +205,7 @@ func newLoginIssuer(t *testing.T) *loginIssuer {
 	i := &loginIssuer{}
 	i.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		issuer := "http://" + i.server.Listener.Addr().String()
+		issuer := i.server.URL
 		switch r.URL.Path {
 		case "/.well-known/openid-configuration":
 			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
@@ -267,7 +246,11 @@ func newLoginIssuer(t *testing.T) *loginIssuer {
 			http.NotFound(w, r)
 		}
 	}))
-	i.server.Start()
+	if tls {
+		i.server.StartTLS()
+	} else {
+		i.server.Start()
+	}
 	t.Cleanup(i.server.Close)
 	return i
 }

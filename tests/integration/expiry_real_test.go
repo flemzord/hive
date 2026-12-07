@@ -31,7 +31,7 @@ func TestReservationExpiresAfterFiveMinutes(t *testing.T) {
 		Generation string
 	}](t, productRequest(ctx, h, "POST", task+"/claims", "agentA", "expiry-claim", nil), http.StatusOK)
 	if claim.ExpiresAt.Before(before.Add(5*time.Minute)) || claim.ExpiresAt.After(time.Now().Add(5*time.Minute)) {
-		t.Fatal("expected a five-minute reservation measured by PostgreSQL")
+		t.Fatal("expected a five-minute reservation measured by the service")
 	}
 	productResult[map[string]any](t, productRequest(ctx, h, "POST", task+"/claims", "agentB", "expiry-early", nil), http.StatusConflict)
 	timer := time.NewTimer(time.Until(claim.ExpiresAt) + 100*time.Millisecond)

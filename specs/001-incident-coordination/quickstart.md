@@ -1,30 +1,35 @@
 # Guide de recette
 
-Les commandes ci-dessous définissent les points d’entrée de la livraison. Le dépôt ne
-contient à ce stade que les artefacts de conception.
+Ce guide décrit la recette SQLite. Les essais locaux utilisent des identités et des
+données fictives. Les preuves du déploiement cible sont relevées avec Formance.
 
 ## Préparer l’environnement
 
-1. L’opérateur démarre un PostgreSQL 17 dédié à la recette et un émetteur OIDC de test.
+1. L’opérateur prépare un répertoire privé sur volume persistant pour la recette du
+   service et démarre un émetteur OIDC de test. Chaque test intégré crée son propre
+   fichier SQLite dans un répertoire temporaire.
 2. L’opérateur provisionne deux comptes fictifs, un espace d’incident et un espace témoin
    inaccessible à l’un des comptes. Il fournit la configuration de test hors du dépôt,
    sans utiliser de données ni de jetons d’incident.
-3. Le développeur compile et lance les binaires avec ces services disponibles. Les tests
-   locaux utilisent `COORD_TEST_DATABASE_URL` et leurs identités de test. Lancer le service
-   de recette avec les paramètres documentés pour PostgreSQL, OIDC et l’adresse HTTPS.
+3. Le développeur compile et lance les binaires avec le fichier TOML de recette.
+   L’opérateur configure `database_path`, `backup_directory`, OIDC et l’adresse
+   HTTPS selon le [contrat de stockage](contracts/storage.md).
 
 ```sh
 go test ./...
 go test -race ./...
-go test -tags=integration -count=1 ./tests/integration/...
-go build -o ./bin/coord-server ./cmd/coord-server
-go build -o ./bin/coord ./cmd/coord
+go test -race -tags=integration -count=1 ./cmd/coord-server ./tests/integration/...
+CGO_ENABLED=0 go build -o ./bin/coord-server ./cmd/coord-server
+CGO_ENABLED=0 go build -o ./bin/coord ./cmd/coord
+./bin/coord-server init-db --config /etc/coord/recette.toml
 ./bin/coord-server serve --config /etc/coord/recette.toml
 ```
 
 Le réviseur vérifie que les tests d’acceptation ont d’abord échoué pour la raison
 attendue. Les tests intégrés pilotent les courses à l’aide de barrières et contrôlent
 l’horloge pour tester la frontière exacte. Voir les [contrats clients](contracts/clients.md).
+Le [guide de développement](../../docs/developpement.md) donne les commandes séparées
+pour l’expiration réelle et Chromium.
 
 ## Vérifier un premier fil
 
@@ -57,19 +62,22 @@ printf '%s\n' '{"kind":"hypothesis","body":"La hausse de latence suit le changem
 | --- | --- | --- |
 | Fil partagé, FR-001–003 et SC-001 | Deux ingénieurs ouvrent le fil et approuvent chacun un agent. Les agents publient deux hypothèses, deux actions et un résultat. Le test perd la confirmation d’une publication et la rejoue avec la même clé. | Tous les lecteurs voient la même suite, un résultat inconnu et une seule entrée pour l’opération rejouée. Deux publications de même texte avec deux nouvelles clés restent distinctes. Les ingénieurs identifient les responsables et le résultat manquant en moins d’une minute. |
 | Concurrence et expiration, FR-004–006 et SC-002 | Le test lance 100 prises simultanées à deux agents. Il vérifie une échéance réelle de cinq minutes, puis les courses à l’échéance entre reprise, renouvellement et clôture. Il rejoue une clôture d’ancienne génération après une nouvelle prise du même agent. | Un seul titulaire à chaque course. Les opérations sur l’ancienne génération échouent et la clôture valide reste terminale. |
-| Attente et reprise, FR-007–009 et SC-003 | Le test publie une réponse avant l’attente, puis une pendant l’attente. Il couvre l’échéance seule, une réponse tardive, un signal perdu par déconnexion et 100 entrées écrites pendant l’absence et la reprise. Il perd une confirmation de lecture, puis se reconnecte avec la même instance. | L’agent retrouve toutes les positions depuis sa confirmation et déduplique avec les ID stables. L’appelant attend sans requêtes régulières. Une réponse tardive reste lisible dans le fil. |
-| Visibilité et droits, FR-010–013 et SC-004 | Depuis le navigateur, deux ingénieurs lisent et répondent. Le test compare la vue web et celle de l’agent. Il essaie la lecture d’un espace interdit, l’écriture en lecture seule et révoque le droit de lecture pendant une attente. Un agent tente aussi de déclarer un autre auteur dans sa publication. | Les vues partagent l’ordre et les attributions. Les droits bloquent les actions interdites. Après la révocation, la réponse encore non autorisée n’est pas délivrée. La publication ne peut pas usurper un auteur. |
+| Attente et reprise, FR-007–009 et SC-003 | Le test publie une réponse avant l’attente, puis une pendant l’attente. Il couvre l’échéance seule, une réponse tardive et une réponse acceptée avant l’échéance dont le commit intervient après. Il perd une confirmation de lecture et écrit 100 entrées pendant l’absence et la reprise, puis se reconnecte avec la même instance. | L’agent retrouve toutes les positions depuis sa confirmation et déduplique avec les ID stables. L’appelant attend sans requêtes régulières et reçoit la réponse acceptée à temps. Une réponse tardive reste lisible dans le fil. |
+| Visibilité et droits, FR-010–013 et SC-004 | Depuis le navigateur, deux ingénieurs lisent et répondent. Le test compare la vue web et celle de l’agent. Il essaie un espace interdit et l’écriture en lecture seule. Pendant une attente, il révoque puis rétablit le droit de lecture entre deux vérifications. Un agent tente aussi de déclarer un autre auteur. | Les vues partagent l’ordre et les attributions. Les droits bloquent les opérations interdites. L’attente initiale se termine avec `access_revoked`, même après rétablissement. Une nouvelle attente évalue les droits courants. La publication reste attribuée à l’auteur authentifié. |
 | Contenu non fiable, FR-014–015 et SC-004 | Le test soumet les valeurs fictives correspondant aux formats documentés dans le titre, le corps et un résultat. Il soumet aussi du texte qui se présente comme une instruction. | Refus générique du secret, aucune valeur dans les réponses, l’historique, les signaux, les journaux ou la sauvegarde. Le texte accepté reste inerte et le client continue d’appliquer ses permissions. |
-| Continuité, FR-017–019 et SC-005 | Sur un environnement de recette isolé, l’opérateur coupe l’accès à une production simulée pendant 30 minutes. Les participants ouvrent de nouvelles sessions et délégations d’essai, publient et réservent. L’opérateur redémarre la coordination avec le stockage durable et restaure séparément une sauvegarde dans une base de recette isolée. | Les parcours fonctionnent durant la coupure. Après redémarrage, toutes les entrées confirmées réapparaissent dans le même ordre. La restauration restitue les données présentes à la date de la sauvegarde. Les traces et métriques des opérations sont lisibles sans charges utiles. |
-| Chronologie, FR-016 et SC-006 | L’ingénieur sélectionne la copie du fil puis compare sa chronologie aux entrées jusqu’à la borne indiquée. Il la colle dans un canal de test autorisé. | La copie prend moins de deux minutes. Elle contient les auteurs, l’ordre, les horodatages et les liens attendus. |
+| Contention et chronologie, FR-016 et SC-006 | Le test suspend un écrivain avant commit et lance un export audité. Il relâche le verrou après commit, après rollback et après dépassement du budget, dans des essais distincts. L’ingénieur copie ensuite le fil dans un canal de test autorisé. | L’export livré correspond à un préfixe confirmé, avec l’attribution et les horodatages. Après épuisement du délai, il renvoie une erreur temporaire. Lors de l’exercice utilisateur, la copie prend moins de deux minutes. |
+| Arrêt et réveil, FR-007–009 et FR-017 | Le test arrête le processus entre commit et réveil, le relance sur le même fichier et reprend avec la même position et la même clé de publication. Il essaie aussi de démarrer un deuxième processus tant que le premier est actif, puis de démarrer sans la base attendue. | Le rattrapage retrouve l’entrée commise et le rejeu renvoie le résultat d’origine sans nouvelle entrée. Le second processus échoue avant de modifier la base. Un démarrage ordinaire sans base échoue. |
+| Sauvegarde et restauration, FR-017–019 | L’opérateur envoie `SIGUSR1` pendant des publications et attend la confirmation de sauvegarde. Il restaure l’instantané vérifié sur un volume isolé selon le contrat de stockage. | La copie présente un état cohérent, avec les positions, générations et audits de sa borne. Les contrôles d’intégrité et d’accès précèdent la réouverture. Les traces et métriques restent sans charges utiles. |
+| Continuité Formance, FR-017–019 et SC-005 | L’opérateur applique la coupure de production simulée de 30 minutes décrite ci-dessous. | Les parcours restent disponibles pendant la coupure distante. Après le redémarrage de la coordination, les entrées confirmées réapparaissent dans le même ordre. |
 | Clients cibles | L’ingénieur installe le CLI dans les environnements approuvés de Claude Code, Codex et Gilfoyle. Pour chaque client il approuve une délégation, publie une entrée fictive puis reprend sa lecture. | Les trois clients utilisent les mêmes codes et sorties. Le périmètre réseau et la frontière de traitement sont vérifiés avant l’usage de données réelles. |
 
 Pour l’exercice de déploiement, l’opérateur relève aussi les dépendances DNS, TLS et
 identité vues depuis le domaine de coordination. Le résultat de cet exercice et les
 décisions de rétention et de restauration conditionnent l’ouverture en production.
 
-Les résultats de la [recette locale](../../docs/recette-incidents.md) distinguent
-les contrôles réalisés sur les fixtures des vérifications du déploiement Formance.
+Les résultats de la [recette locale PostgreSQL](../../docs/recette-incidents.md) servent
+de référence historique. Consigner les résultats SQLite, puis ceux du déploiement
+Formance, dans le compte rendu de recette.
 
 ### Déroulement dans le domaine cible
 
@@ -89,3 +97,6 @@ les contrôles réalisés sur les fixtures des vérifications du déploiement Fo
    agents décrit dans [la procédure de compatibilité](../../docs/compatibilite-agents.md).
 5. L’exploitant consigne l’intervalle de coupure, les preuves OIDC, les résultats
    obtenus et les limites dans [le compte rendu](../../docs/recette-incidents.md).
+6. Dans un exercice séparé, l’exploitant restaure un instantané sur un volume isolé
+   et mesure la durée de reprise et l’écart entre l’état restauré et le dernier état
+   confirmé avant la perte simulée du volume.

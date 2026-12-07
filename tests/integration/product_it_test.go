@@ -5,13 +5,11 @@ package integration
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -20,83 +18,31 @@ import (
 
 	"github.com/formancehq/slack-agent/internal/coord"
 	"github.com/formancehq/slack-agent/internal/httpapi"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func productFixture(t *testing.T) (http.Handler, *pgxpool.Pool) {
+func productFixture(t *testing.T) (http.Handler, *sql.DB) {
 	t.Helper()
-	h, pool, _ := productHarness(t)
-	return h, pool
+	h, db, _ := productHarness(t)
+	return h, db
 }
 
-func productHarness(t *testing.T) (http.Handler, *pgxpool.Pool, *coord.Store) {
+func productHarness(t *testing.T) (http.Handler, *sql.DB, *coord.Store) {
 	t.Helper()
 	return productHarnessWithListener(t, true)
 }
 
-func productHarnessWithListener(t *testing.T, runListener bool) (http.Handler, *pgxpool.Pool, *coord.Store) {
+func productHarnessWithListener(t *testing.T, runListener bool) (http.Handler, *sql.DB, *coord.Store) {
 	t.Helper()
-	dsn := os.Getenv("COORD_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set COORD_TEST_DATABASE_URL to use PostgreSQL")
-	}
-	ctx := t.Context()
-	base, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(base.Close)
-	schema := "coord_" + rand.Text()
-	if _, err := base.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := base.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-	conf, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf.ConnConfig.RuntimeParams["search_path"] = schema
-	conf.ConnConfig.RuntimeParams["application_name"] = schema
-	pool, err := pgxpool.NewWithConfig(ctx, conf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	migrations, err := filepath.Glob("../../cmd/coord-server/migrations/*.sql")
-	if err != nil || len(migrations) == 0 {
-		t.Fatalf("no migrations: %v", err)
-	}
-	for _, file := range migrations {
-		sql, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := pool.Exec(ctx, string(sql)); err != nil {
-			t.Fatalf("%s: %v", file, err)
-		}
-	}
-	if _, err := pool.Exec(ctx, `
-		INSERT INTO people(person_id,issuer,subject,display_name) VALUES ('alice','test','a','Alice'),('bob','test','b','Bob');
-		INSERT INTO agents(agent_id,person_id,display_name) VALUES ('agentA','alice','Agent A'),('agentB','bob','Agent B');
-		INSERT INTO spaces(space_id,name) VALUES ('shared','Shared'),('hidden','Hidden');
-		INSERT INTO memberships(space_id,person_id,can_read,can_write,can_manage_access) VALUES
-		  ('shared','alice',true,true,true),('shared','bob',true,true,false),('hidden','alice',true,true,true);
-		INSERT INTO grants(grant_id,person_id,agent_id,space_id,can_read,can_write,token_hash,expires_at) VALUES
-		  ('grantA','alice','agentA','shared',true,true,decode(repeat('00',32),'hex'),clock_timestamp()+interval '1 hour'),
-		  ('grantB','bob','agentB','shared',true,true,decode(repeat('01',32),'hex'),clock_timestamp()+interval '1 hour')
-	`); err != nil {
-		t.Fatal(err)
-	}
-	store := &coord.Store{Pool: pool}
+	db := newSQLiteFixture(t)
+	seedProduct(t, db, "")
+	store := &coord.Store{DB: db}
 	if runListener {
 		startProductListener(t, store)
 	}
+	return productHandler(store), db, store
+}
+
+func productHandler(store *coord.Store) http.Handler {
 	mux := http.NewServeMux()
 	httpapi.RegisterProduct(mux, store, func(r *http.Request) (coord.Actor, error) {
 		switch r.Header.Get("X-Fixture-Actor") {
@@ -108,11 +54,13 @@ func productHarnessWithListener(t *testing.T, runListener bool) (http.Handler, *
 			return coord.Actor{PersonID: "alice", AgentID: "agentA", GrantID: "grantA"}, nil
 		case "agentB":
 			return coord.Actor{PersonID: "bob", AgentID: "agentB", GrantID: "grantB"}, nil
+		case "agentC":
+			return coord.Actor{PersonID: "bob", AgentID: "agentC", GrantID: "grantC"}, nil
 		default:
 			return coord.Actor{}, coord.ErrAuthentication
 		}
 	})
-	return mux, pool, store
+	return mux
 }
 
 func startProductListener(t *testing.T, store *coord.Store) func() {
@@ -192,7 +140,7 @@ func TestProductIdempotentPublishAndTimeline(t *testing.T) {
 }
 
 func TestProductConcurrentClaimAndFencing(t *testing.T) {
-	h, pool := productFixture(t)
+	h, db := productFixture(t)
 	thread := openProductThread(t, h)
 	first := productResult[testEntry](t, productRequest(t.Context(), h, "POST", thread+"/entries", "alice", "source", map[string]string{"kind": "hypothesis", "body": "Source"}), http.StatusCreated)
 	const trials = 100
@@ -222,7 +170,7 @@ func TestProductConcurrentClaimAndFencing(t *testing.T) {
 		}
 		productResult[map[string]any](t, lose, http.StatusConflict)
 		claim := productResult[struct{ Generation string }](t, win, http.StatusOK)
-		if _, err := pool.Exec(ctx, "UPDATE tasks SET expires_at=clock_timestamp() WHERE task_id=$1", created.Task.ID); err != nil {
+		if _, err := db.ExecContext(ctx, "UPDATE tasks SET expires_at=? WHERE task_id=?", time.Now().UnixMicro(), created.Task.ID); err != nil {
 			t.Fatal(err)
 		}
 		assertProductError(t, productRequest(ctx, h, "POST", task+"/closure", winner, "old1", map[string]string{"generation": claim.Generation}), http.StatusConflict, "reservation_expired")
@@ -275,6 +223,37 @@ func TestProductMentionsAndResume(t *testing.T) {
 	}
 }
 
+func TestProductRecipientAgentFindsItsMentions(t *testing.T) {
+	h, _ := productFixture(t)
+	ctx := t.Context()
+	thread := openProductThread(t, h)
+	mention := func(key, kind, id string) *httptest.ResponseRecorder {
+		return productRequest(ctx, h, "POST", thread+"/entries", "agentA", key, map[string]any{
+			"kind": "message", "body": "Demande fictive", "mentions": []map[string]string{{"kind": kind, "id": id}},
+		})
+	}
+	forAgent := productResult[testEntry](t, mention("ask-agent", "agent", "agentB"), http.StatusCreated)
+	forHuman := productResult[testEntry](t, mention("ask-human", "person", "bob"), http.StatusCreated)
+	type mentions struct{ Entries []testEntry }
+	for _, target := range []struct {
+		actor string
+		want  testEntry
+	}{{"agentB", forAgent}, {"bob", forHuman}} {
+		got := productResult[mentions](t, productRequest(ctx, h, "GET", thread+"/mentions", target.actor, "", nil), http.StatusOK)
+		if !slices.Equal(got.Entries, []testEntry{target.want}) {
+			t.Fatalf("recipient %s received the wrong mentions: %+v", target.actor, got)
+		}
+	}
+	productResult[map[string]any](t, productRequest(ctx, h, "PUT", "/v1/spaces/shared/members/bob", "alice", "",
+		map[string]bool{"read": false, "write": false, "manage_access": false}), http.StatusOK)
+	assertProductError(t, mention("out-of-scope", "agent", "agentB"), http.StatusBadRequest, "invalid_input")
+	assertProductError(t, productRequest(ctx, h, "GET", thread+"/mentions", "agentB", "", nil), http.StatusNotFound, "not_found")
+	journal := productResult[mentions](t, productRequest(ctx, h, "GET", thread+"/entries?after=1", "agentA", "", nil), http.StatusOK)
+	if !slices.Equal(journal.Entries, []testEntry{forAgent, forHuman}) {
+		t.Fatalf("refused mention reached the journal: %+v", journal)
+	}
+}
+
 func TestProductClaimReplayCannotCrossThreads(t *testing.T) {
 	h, _ := productFixture(t)
 	ctx := t.Context()
@@ -299,8 +278,58 @@ func TestProductClaimReplayCannotCrossThreads(t *testing.T) {
 	productResult[map[string]any](t, productRequest(ctx, h, "POST", "/v1/threads/"+other.Thread.ID+suffix, "agentA", "claim", nil), http.StatusNotFound)
 }
 
+func TestProductAcknowledgementAtZeroDoesNotCreatePosition(t *testing.T) {
+	h, db := productFixture(t)
+	ctx := t.Context()
+	thread := openProductThread(t, h)
+
+	assertPositionAndAudit := func(want []coord.ResumePosition, acknowledgements int, resumes int) {
+		t.Helper()
+		view := productResult[struct{ Items []coord.ResumePosition }](t,
+			productRequest(ctx, h, "GET", thread+"/read-positions", "bob", "", nil), http.StatusOK)
+		if !slices.Equal(view.Items, want) {
+			t.Errorf("visible positions = %+v, want %+v", view.Items, want)
+		}
+		var ackCount, resumeCount int
+		err := db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE operation='ack'),
+			count(*) FILTER (WHERE operation='resume') FROM access_audit
+			WHERE person_id='alice' AND agent_id='agentA' AND space_id='shared'`).Scan(&ackCount, &resumeCount)
+		if err != nil || ackCount != acknowledgements || resumeCount != resumes {
+			t.Errorf("attributed audits (ack, resume) = (%d, %d), want (%d, %d): %v",
+				ackCount, resumeCount, acknowledgements, resumes, err)
+		}
+	}
+
+	ack := func(through string, want coord.ResumePosition) {
+		t.Helper()
+		got := productResult[coord.ResumePosition](t, productRequest(ctx, h, "PUT", thread+"/read-position",
+			"agentA", "", map[string]string{"through": through}), http.StatusOK)
+		if got != want {
+			t.Fatalf("acknowledgement through %s = %+v, want %+v", through, got, want)
+		}
+	}
+
+	assertPositionAndAudit(nil, 0, 0)
+	zero := coord.ResumePosition{PersonID: "alice", AgentID: "agentA", AckThrough: 0}
+	ack("0", zero)
+	assertPositionAndAudit(nil, 0, 0)
+
+	page := productResult[struct{ Entries []testEntry }](t,
+		productRequest(ctx, h, "GET", thread+"/resume", "agentA", "", nil), http.StatusOK)
+	if len(page.Entries) != 1 || page.Entries[0].Seq != "1" {
+		t.Fatalf("initial resume should issue the thread creation: %+v", page)
+	}
+	assertPositionAndAudit([]coord.ResumePosition{zero}, 0, 1)
+
+	confirmed := coord.ResumePosition{PersonID: "alice", AgentID: "agentA", AckThrough: 1}
+	ack("1", confirmed)
+	ack("1", confirmed)
+	ack("0", confirmed)
+	assertPositionAndAudit([]coord.ResumePosition{confirmed}, 1, 1)
+}
+
 func TestProductResumeOneHundredEntriesWithLostAcknowledgement(t *testing.T) {
-	h, _ := productFixture(t)
+	h, _, store := productHarness(t)
 	ctx := t.Context()
 	thread := openProductThread(t, h)
 	type batch struct {
@@ -310,21 +339,43 @@ func TestProductResumeOneHundredEntriesWithLostAcknowledgement(t *testing.T) {
 	if len(first.Entries) != 1 {
 		t.Fatalf("expected thread creation, got %+v", first)
 	}
-	productResult[map[string]any](t, productRequest(ctx, h, "PUT", thread+"/read-position", "agentA", "", map[string]string{"through": "1"}), http.StatusOK)
+	ack := func(through string) *httptest.ResponseRecorder {
+		return productRequest(ctx, h, "PUT", thread+"/read-position", "agentA", "", map[string]string{"through": through})
+	}
+	productResult[map[string]any](t, ack("1"), http.StatusOK)
+	write := func(i int) testEntry {
+		t.Helper()
+		return productResult[testEntry](t, productRequest(ctx, h, "POST", thread+"/entries", "agentB", fmt.Sprintf("entry-%d", i),
+			map[string]string{"kind": "message", "body": fmt.Sprintf("Note %d", i)}), http.StatusCreated)
+	}
 	written := make([]testEntry, 0, 100)
-	for i := range 100 {
-		written = append(written, productResult[testEntry](t, productRequest(ctx, h, "POST", thread+"/entries", "agentB", fmt.Sprintf("entry-%d", i),
-			map[string]string{"kind": "message", "body": fmt.Sprintf("Note %d", i)}), http.StatusCreated))
+	for i := range 99 {
+		written = append(written, write(i))
 	}
 	a := productResult[batch](t, productRequest(ctx, h, "GET", thread+"/resume?limit=40", "agentA", "", nil), http.StatusOK)
 	again := productResult[batch](t, productRequest(ctx, h, "GET", thread+"/resume?limit=40", "agentA", "", nil), http.StatusOK)
 	if !slices.Equal(a.Entries, written[:40]) || !slices.Equal(again.Entries, a.Entries) {
 		t.Fatal("resumed entries after a lost acknowledgement differ from the committed prefix")
 	}
-	productResult[map[string]any](t, productRequest(ctx, h, "PUT", thread+"/read-position", "agentA", "", map[string]string{"through": "41"}), http.StatusOK)
+	assertProductError(t, ack("42"), http.StatusBadRequest, "invalid_ack")
+	productResult[map[string]any](t, ack("41"), http.StatusOK)
 	b := productResult[batch](t, productRequest(ctx, h, "GET", thread+"/resume?limit=100", "agentA", "", nil), http.StatusOK)
 	if !slices.Equal(b.Entries, written[40:]) {
 		t.Fatal("resume did not return all entries after the confirmed position")
+	}
+	productResult[map[string]any](t, ack("100"), http.StatusOK)
+
+	// The hundredth entry is committed while the reconnecting agent already
+	// has a live catch-up request, after all offline entries were confirmed.
+	pending := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		pending <- productRequest(ctx, h, "GET", thread+"/resume?wait_seconds=8", "agentA", "", nil)
+	}()
+	awaitWaitStatus(t, store, 1)
+	last := write(99)
+	observed := productResult[batch](t, <-pending, http.StatusOK)
+	if last.Seq != "101" || !slices.Equal(observed.Entries, []testEntry{last}) {
+		t.Fatalf("rattrapage missed the entry committed during reconnection: %+v", observed)
 	}
 }
 

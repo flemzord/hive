@@ -19,16 +19,27 @@
 
 1. Le service valide et filtre tout texte libre avant de calculer une empreinte, d’écrire
    ou de construire une réponse contenant le texte.
-2. Le service vérifie la session ou la délégation active et les droits dans la transaction.
-   Les mutations et les livraisons prennent un verrou partagé sur l’espace. Les révocations
-   prennent le verrou exclusif correspondant. Acquérir les verrous dans l’ordre espace, fil,
-   tâche ou position. Une livraison est autorisée au moment de cette lecture, avant encodage
-   et envoi. Les données déjà autorisées et en cours de transport peuvent encore arriver.
-3. Le service verrouille le fil avant d’allouer une position, lit l’heure de la base après
-   les verrous nécessaires et confirme seulement après le commit durable. Après un changement,
-   le service émet le signal de réveil dans la transaction. L’échec annule les deux.
+2. Le service démarre une transaction SQLite `IMMEDIATE` avant toute lecture d’une opération
+   susceptible d’écrire, y compris les mutations, les lectures auditées et les changements
+   de position. Il échantillonne l’heure UTC après acquisition de l’écrivain, puis vérifie la
+   session ou la délégation active et les droits. Les révocations suivent la même règle.
+   Une livraison est autorisée dans la transaction, avant encodage et envoi. Les données déjà
+   autorisées et en cours de transport peuvent encore arriver.
+3. Le service incrémente `last_seq` dans la transaction et écrit ensemble l’état métier,
+   les entrées, la référence d’idempotence et l’audit correspondant. Après le commit
+   durable, il signale le changement localement puis renvoie le succès. Un rollback ne
+   produit aucun changement visible. Un échec de stockage ou une contention hors délai donne une erreur
+   temporaire si l’opération peut être réessayée selon le contrat.
 4. Le service vérifie les droits à nouveau lors d’un rejeu. Même acteur, portée, opération,
    clé et contenu renvoient le résultat d’origine. Une différence de contenu donne un conflit.
+
+Le schéma SQLite utilise des tables `STRICT`, des clés et références explicites, des
+booléens entiers contraints et du JSON stocké en texte valide. Les références réciproques
+entre les entrées et les tâches sont déclarées dès la création des tables. Les horodatages
+internes se rangent en microsecondes UTC depuis l’époque Unix. La comparaison stricte
+`accepted_at < deadline_at` conserve la précision du paramètre RFC 3339 en comparant
+l’entier stocké au plafond de l’échéance exprimée en microsecondes. Le format public des
+dates et des curseurs reste celui du [contrat HTTP](contracts/http-v1.md).
 
 ## Réservations
 
@@ -47,11 +58,16 @@ Une action externe déjà lancée peut continuer indépendamment de l’état de
 ## Attente et reprise
 
 - L’attente d’une réponse utilise le destinataire exact et la première réponse directe acceptée
-  avant l’échéance, ordonnée par `seq`. Le serveur relit sous le verrou du fil au moment de
-  conclure à l’échéance. Le réveil du client ne détermine pas l’heure d’acceptation.
+  avant l’échéance, ordonnée par `seq`. Le serveur relit dans une transaction qui attend
+  l’écrivain en cours avant de conclure à l’échéance. Il peut ainsi voir une réponse
+  acceptée à temps et confirmée pendant cette attente. Si le budget de contention est
+  épuisé, il renvoie une erreur temporaire et le client peut réessayer avec la même échéance.
 - Une attente retient la révision de révocation observée à sa première lecture autorisée.
-  Le service la compare à chaque tentative de livraison sous le verrou partagé de l’espace,
-  avant de lire les entrées ou de faire avancer une position servie.
+  Le service la compare et revérifie la délégation à chaque tentative de livraison, dans
+  la même transaction que la lecture ou l’avancement de la position servie. Une révision
+  différente termine l’attente avec `access_revoked`, même si les droits ont été rétablis.
+- L’attente s’abonne avant sa première lecture. Elle libère toute transaction et connexion
+  entre deux lectures. Le journal durable fournit les entrées après un réveil ou une reconnexion.
 - Pour la reprise, le serveur relit après `ack_through` et délivre un lot contigu. L’agent
   confirme seulement les entrées effectivement traitées. Un lot dont la confirmation s’est
   perdue peut être redélivré. `entry_id` reste identique.

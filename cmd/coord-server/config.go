@@ -5,19 +5,22 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"path/filepath"
 
 	"github.com/BurntSushi/toml"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/formancehq/slack-agent/internal/identity"
 )
 
 type config struct {
-	ListenAddress string `toml:"listen_address"`
-	DatabaseURL   string `toml:"database_url"`
-	OIDCIssuer    string `toml:"oidc_issuer"`
-	OIDCClientID  string `toml:"oidc_client_id"`
-	PublicURL     string `toml:"public_url"`
-	TelemetryURL  string `toml:"telemetry_url"`
-	MaxWaits      int    `toml:"max_waits"`
+	ListenAddress   string                  `toml:"listen_address"`
+	DatabasePath    string                  `toml:"database_path"`
+	BackupDirectory string                  `toml:"backup_directory"`
+	OIDCIssuer      string                  `toml:"oidc_issuer"`
+	OIDCClientID    string                  `toml:"oidc_client_id"`
+	PublicURL       string                  `toml:"public_url"`
+	TelemetryURL    string                  `toml:"telemetry_url"`
+	MaxWaits        int                     `toml:"max_waits"`
+	Bootstrap       identity.BootstrapSpace `toml:"bootstrap"`
 }
 
 func decodeConfig(r io.Reader) (config, error) {
@@ -28,11 +31,11 @@ func decodeConfig(r io.Reader) (config, error) {
 	}
 	c.ListenAddress = cmp.Or(c.ListenAddress, "127.0.0.1:8080")
 	c.MaxWaits = cmp.Or(c.MaxWaits, 64)
-	if c.DatabaseURL == "" {
-		return c, errors.New("database_url requis")
+	if !filepath.IsAbs(c.DatabasePath) || filepath.Clean(c.DatabasePath) != c.DatabasePath || c.DatabasePath == "/" {
+		return c, errors.New("database_path doit être un chemin absolu vers un fichier")
 	}
-	if _, err := pgxpool.ParseConfig(c.DatabaseURL); err != nil {
-		return c, errors.New("database_url invalide")
+	if !filepath.IsAbs(c.BackupDirectory) || filepath.Clean(c.BackupDirectory) != c.BackupDirectory || c.BackupDirectory == "/" {
+		return c, errors.New("backup_directory doit être un chemin absolu vers un répertoire")
 	}
 	if !httpsURL(c.PublicURL, false) {
 		return c, errors.New("public_url doit être une origine HTTPS")
@@ -45,6 +48,9 @@ func decodeConfig(r io.Reader) (config, error) {
 	}
 	if c.MaxWaits < 1 || c.MaxWaits > 4096 {
 		return c, errors.New("max_waits hors limites")
+	}
+	if err := c.Bootstrap.Validate(); err != nil {
+		return c, err
 	}
 	return c, nil
 }

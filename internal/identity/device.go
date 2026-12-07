@@ -3,13 +3,14 @@ package identity
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"strings"
 	"time"
 
 	"github.com/formancehq/slack-agent/internal/publish"
-	"github.com/jackc/pgx/v5"
+	"github.com/formancehq/slack-agent/internal/storage"
 )
 
 const (
@@ -76,9 +77,9 @@ func (s *Service) permit(window *rateWindow, count int) bool {
 
 func encodeSecret(data []byte) string { return base64.RawURLEncoding.EncodeToString(data) }
 
-func (s *Service) StartDevice(ctx context.Context, input DeviceRequest) (DeviceCode, error) {
+func (s *Service) StartDevice(ctx context.Context, input DeviceRequest) (_ DeviceCode, err error) {
 	name := strings.TrimSpace(input.AgentName)
-	if !validID(input.SpaceID) || (input.AgentID != "" && !validID(input.AgentID)) || name == "" || len(name) > 128 {
+	if !publish.ValidID(input.SpaceID) || (input.AgentID != "" && !publish.ValidID(input.AgentID)) || name == "" || len(name) > 128 {
 		return DeviceCode{}, ErrInvalidRequest
 	}
 	if err := publish.Check(name, input.SpaceID, input.AgentID); err != nil {
@@ -87,36 +88,40 @@ func (s *Service) StartDevice(ctx context.Context, input DeviceRequest) (DeviceC
 	if !s.permit(&s.deviceStarts, 120) {
 		return DeviceCode{}, ErrSlowDown
 	}
-	if _, err := s.pool.Exec(ctx, `DELETE FROM device_requests WHERE expires_at<clock_timestamp()-interval '10 minutes'`); err != nil {
-		return DeviceCode{}, ErrUnavailable
+	ctx, cancel := context.WithTimeout(ctx, storage.OperationTimeout)
+	defer cancel()
+	tx, err := s.beginStorage(ctx)
+	if err != nil {
+		return DeviceCode{}, err
+	}
+	defer s.finishStorage(ctx, tx, time.Now(), &err)
+	now := time.Now()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM device_requests WHERE expires_at<?1`, now.Add(-10*time.Minute).UnixMicro()); err != nil {
+		return DeviceCode{}, err
 	}
 	for range 3 {
 		code, user := rand.Text(), rand.Text()[:8]
 		deviceHash, userHash := digest(code), digest(user)
-		tag, err := s.pool.Exec(ctx, `INSERT INTO device_requests
+		result, err := tx.ExecContext(ctx, `INSERT INTO device_requests
 			(device_hash,user_hash,space_id,requested_agent_id,agent_name,wants_write,expires_at,next_attempt_at,interval_seconds)
-			VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+interval '5 minutes',clock_timestamp(),5)
-			ON CONFLICT DO NOTHING`, deviceHash[:], userHash[:], input.SpaceID, input.AgentID, name, input.WantsWrite)
+			VALUES(?1,?2,?3,?4,?5,?6,?7,?8,5)
+			ON CONFLICT DO NOTHING`, deviceHash[:], userHash[:], input.SpaceID, input.AgentID, name, input.WantsWrite,
+			now.Add(5*time.Minute).UnixMicro(), now.UnixMicro())
 		if err != nil {
-			return DeviceCode{}, ErrUnavailable
+			return DeviceCode{}, err
 		}
-		if tag.RowsAffected() == 1 {
+		inserted, err := result.RowsAffected()
+		if err != nil {
+			return DeviceCode{}, err
+		}
+		if inserted == 1 {
+			if err := tx.Commit(); err != nil {
+				return DeviceCode{}, err
+			}
 			return DeviceCode{DeviceCode: code, UserCode: user[:4] + "-" + user[4:], VerificationURI: s.VerificationURL(), ExpiresIn: 300, Interval: 5}, nil
 		}
 	}
 	return DeviceCode{}, ErrUnavailable
-}
-
-func validID(value string) bool {
-	if value == "" || len(value) > 128 {
-		return false
-	}
-	for _, c := range value {
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-			return false
-		}
-	}
-	return true
 }
 
 func normalizedCode(userCode string) (string, bool) {
@@ -136,7 +141,7 @@ func human(principal Principal) bool {
 	return principal.PersonID != "" && principal.SessionID != "" && principal.AgentID == ""
 }
 
-func (s *Service) InspectDevice(ctx context.Context, principal Principal, userCode string) (Approval, error) {
+func (s *Service) InspectDevice(ctx context.Context, principal Principal, userCode string) (_ Approval, err error) {
 	if !human(principal) {
 		return Approval{}, ErrUnauthenticated
 	}
@@ -149,24 +154,43 @@ func (s *Service) InspectDevice(ctx context.Context, principal Principal, userCo
 	}
 	hash := digest(code)
 	result := Approval{UserCode: code[:4] + "-" + code[4:]}
-	err := s.pool.QueryRow(ctx, `SELECT spaces.name, coalesce(existing.display_name,d.agent_name),d.requested_agent_id,d.wants_write AND m.can_write
+	ctx, cancel := context.WithTimeout(ctx, storage.OperationTimeout)
+	defer cancel()
+	tx, err := s.beginStorage(ctx)
+	if err != nil {
+		return Approval{}, err
+	}
+	defer s.finishStorage(ctx, tx, time.Now(), &err)
+	now := time.Now()
+	if err := currentSession(ctx, tx, now, principal); err != nil {
+		return Approval{}, err
+	}
+	var space string
+	err = tx.QueryRowContext(ctx, `SELECT d.space_id, spaces.name, coalesce(existing.display_name,d.agent_name),d.requested_agent_id,
+		d.wants_write AND m.can_write
 		FROM device_requests d JOIN spaces USING(space_id)
 		JOIN memberships m USING(space_id)
 		LEFT JOIN agents existing ON existing.agent_id=d.requested_agent_id AND existing.person_id=m.person_id
-		WHERE d.user_hash=$1 AND m.person_id=$2 AND can_read AND expires_at>clock_timestamp()
-		AND d.person_id IS NULL AND NOT d.refused AND NOT d.consumed
-		AND (d.requested_agent_id='' OR existing.agent_id IS NOT NULL)`, hash[:], principal.PersonID).
-		Scan(&result.SpaceName, &result.AgentName, &result.AgentID, &result.CanWrite)
-	if errors.Is(err, pgx.ErrNoRows) {
+		WHERE d.user_hash=?1 AND m.person_id=?2 AND m.can_read
+		AND d.person_id IS NULL AND NOT d.refused AND NOT d.consumed AND d.expires_at>?3
+		AND (d.requested_agent_id='' OR existing.agent_id IS NOT NULL)`, hash[:], principal.PersonID, now.UnixMicro()).
+		Scan(&space, &result.SpaceName, &result.AgentName, &result.AgentID, &result.CanWrite)
+	if errors.Is(err, sql.ErrNoRows) {
 		return Approval{}, ErrNotFound
 	}
 	if err != nil {
-		return Approval{}, ErrUnavailable
+		return Approval{}, err
+	}
+	if err := audit(ctx, tx, now, principal.PersonID, result.AgentID, space, "device_inspect"); err != nil {
+		return Approval{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Approval{}, err
 	}
 	return result, nil
 }
 
-func (s *Service) ApproveDevice(ctx context.Context, principal Principal, userCode string, allow, allowWrite bool) error {
+func (s *Service) ApproveDevice(ctx context.Context, principal Principal, userCode string, allow, allowWrite bool) (err error) {
 	if !human(principal) {
 		return ErrUnauthenticated
 	}
@@ -178,21 +202,24 @@ func (s *Service) ApproveDevice(ctx context.Context, principal Principal, userCo
 		return ErrSlowDown
 	}
 	hash := digest(code)
-	tx, err := s.pool.Begin(ctx)
+	ctx, cancel := context.WithTimeout(ctx, storage.OperationTimeout)
+	defer cancel()
+	tx, err := s.beginStorage(ctx)
 	if err != nil {
-		return ErrUnavailable
+		return err
 	}
-	defer tx.Rollback(ctx)
+	defer s.finishStorage(ctx, tx, time.Now(), &err)
+	now := time.Now()
 	var space, agentID, name string
 	var wantsWrite bool
-	err = tx.QueryRow(ctx, `SELECT space_id,requested_agent_id,agent_name,wants_write FROM device_requests
-		WHERE user_hash=$1 AND person_id IS NULL AND NOT refused AND NOT consumed AND expires_at>clock_timestamp()
-		FOR UPDATE`, hash[:]).Scan(&space, &agentID, &name, &wantsWrite)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err = tx.QueryRowContext(ctx, `SELECT space_id,requested_agent_id,agent_name,wants_write FROM device_requests
+		WHERE user_hash=?1 AND person_id IS NULL AND NOT refused AND NOT consumed AND expires_at>?2`,
+		hash[:], now.UnixMicro()).Scan(&space, &agentID, &name, &wantsWrite)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
-		return ErrUnavailable
+		return err
 	}
 	access, err := deviceAccess(ctx, tx, space, principal.PersonID)
 	if err != nil {
@@ -201,92 +228,91 @@ func (s *Service) ApproveDevice(ctx context.Context, principal Principal, userCo
 	if !access.read {
 		return ErrNotFound
 	}
-	if err := currentSession(ctx, tx, principal); err != nil {
+	if err := currentSession(ctx, tx, now, principal); err != nil {
 		return err
 	}
 	if agentID != "" {
 		var existing string
-		err := tx.QueryRow(ctx, `SELECT agent_id FROM agents WHERE agent_id=$1 AND person_id=$2`, agentID, principal.PersonID).Scan(&existing)
-		if errors.Is(err, pgx.ErrNoRows) {
+		err := tx.QueryRowContext(ctx, `SELECT agent_id FROM agents WHERE agent_id=?1 AND person_id=?2`, agentID, principal.PersonID).Scan(&existing)
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
-			return ErrUnavailable
+			return err
 		}
 	}
 	if !allow {
-		if _, err := tx.Exec(ctx, `UPDATE device_requests SET refused=true WHERE user_hash=$1`, hash[:]); err != nil {
-			return ErrUnavailable
+		if _, err := tx.ExecContext(ctx, `UPDATE device_requests SET refused=true WHERE user_hash=?1`, hash[:]); err != nil {
+			return err
 		}
-		if err := audit(ctx, tx, principal.PersonID, agentID, space, "device_deny"); err != nil {
-			return ErrUnavailable
+		if err := audit(ctx, tx, now, principal.PersonID, agentID, space, "device_deny"); err != nil {
+			return err
 		}
 	} else {
 		if agentID == "" {
 			agentID = rand.Text()
-			if _, err := tx.Exec(ctx, `INSERT INTO agents(agent_id,person_id,display_name) VALUES($1,$2,$3)`, agentID, principal.PersonID, name); err != nil {
-				return ErrUnavailable
+			if _, err := tx.ExecContext(ctx, `INSERT INTO agents(agent_id,person_id,display_name) VALUES(?1,?2,?3)`, agentID, principal.PersonID, name); err != nil {
+				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE device_requests SET person_id=$2,agent_id=$3,approved_write=$4 WHERE user_hash=$1`,
+		if _, err := tx.ExecContext(ctx, `UPDATE device_requests SET person_id=?2,agent_id=?3,approved_write=?4 WHERE user_hash=?1`,
 			hash[:], principal.PersonID, agentID, wantsWrite && allowWrite && access.write); err != nil {
-			return ErrUnavailable
+			return err
 		}
-		if err := audit(ctx, tx, principal.PersonID, agentID, space, "device_approve"); err != nil {
-			return ErrUnavailable
+		if err := audit(ctx, tx, now, principal.PersonID, agentID, space, "device_approve"); err != nil {
+			return err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return ErrUnavailable
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	return nil
 }
 
-func (s *Service) ExchangeDevice(ctx context.Context, deviceCode string) (DeviceToken, error) {
-	if len(deviceCode) < 26 || !validID(deviceCode) {
+func (s *Service) ExchangeDevice(ctx context.Context, deviceCode string) (_ DeviceToken, err error) {
+	if len(deviceCode) < 26 || !publish.ValidID(deviceCode) {
 		return DeviceToken{}, ErrInvalidRequest
 	}
 	hash := digest(deviceCode)
-	tx, err := s.pool.Begin(ctx)
+	ctx, cancel := context.WithTimeout(ctx, storage.OperationTimeout)
+	defer cancel()
+	tx, err := s.beginStorage(ctx)
 	if err != nil {
-		return DeviceToken{}, ErrUnavailable
+		return DeviceToken{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer s.finishStorage(ctx, tx, time.Now(), &err)
+	now := time.Now()
 	var space, personID, agentID string
 	var approvedWrite, refused, consumed bool
-	var expiry, next time.Time
+	var expiry, next int64
 	var interval int
-	err = tx.QueryRow(ctx, `SELECT space_id,coalesce(person_id,''),coalesce(agent_id,''),approved_write,refused,consumed,
-		expires_at,next_attempt_at,interval_seconds FROM device_requests WHERE device_hash=$1 FOR UPDATE`, hash[:]).
+	err = tx.QueryRowContext(ctx, `SELECT space_id,coalesce(person_id,''),coalesce(agent_id,''),approved_write,refused,consumed,
+		expires_at,next_attempt_at,interval_seconds FROM device_requests WHERE device_hash=?1`, hash[:]).
 		Scan(&space, &personID, &agentID, &approvedWrite, &refused, &consumed, &expiry, &next, &interval)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return DeviceToken{}, ErrExpiredToken
 	}
 	if err != nil {
-		return DeviceToken{}, ErrUnavailable
+		return DeviceToken{}, err
 	}
-	var now time.Time
-	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
-		return DeviceToken{}, ErrUnavailable
-	}
-	if consumed || !expiry.After(now) {
+	if consumed || expiry <= now.UnixMicro() {
 		return DeviceToken{}, ErrExpiredToken
 	}
 	if refused {
 		return DeviceToken{}, ErrAccessDenied
 	}
-	if next.After(now) || personID == "" {
+	if next > now.UnixMicro() || personID == "" {
 		result := ErrAuthorizationPending
-		if next.After(now) {
+		if next > now.UnixMicro() {
 			interval = min(interval+5, 30)
 			result = ErrSlowDown
 		}
-		if _, err := tx.Exec(ctx, `UPDATE device_requests SET interval_seconds=$2,
-			next_attempt_at=clock_timestamp()+make_interval(secs=>$2::integer) WHERE device_hash=$1`, hash[:], interval); err != nil {
-			return DeviceToken{}, ErrUnavailable
+		if _, err := tx.ExecContext(ctx, `UPDATE device_requests SET interval_seconds=?2,
+			next_attempt_at=?3 WHERE device_hash=?1`, hash[:], interval, now.Add(time.Duration(interval)*time.Second).UnixMicro()); err != nil {
+			return DeviceToken{}, err
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return DeviceToken{}, ErrUnavailable
+		if err := tx.Commit(); err != nil {
+			return DeviceToken{}, err
 		}
 		return DeviceToken{}, result
 	}
@@ -299,48 +325,44 @@ func (s *Service) ExchangeDevice(ctx context.Context, deviceCode string) (Device
 	}
 	token := rand.Text()
 	tokenHash := digest(token)
-	if _, err := tx.Exec(ctx, `INSERT INTO grants(grant_id,person_id,agent_id,space_id,can_read,can_write,token_hash,expires_at)
-		VALUES($1,$2,$3,$4,true,$5,$6,clock_timestamp()+interval '15 minutes')`,
-		rand.Text(), personID, agentID, space, approvedWrite && access.write, tokenHash[:]); err != nil {
-		return DeviceToken{}, ErrUnavailable
+	if _, err := tx.ExecContext(ctx, `INSERT INTO grants(grant_id,person_id,agent_id,space_id,can_read,can_write,token_hash,expires_at)
+		VALUES(?1,?2,?3,?4,true,?5,?6,?7)`,
+		rand.Text(), personID, agentID, space, approvedWrite && access.write, tokenHash[:], now.Add(15*time.Minute).UnixMicro()); err != nil {
+		return DeviceToken{}, err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE device_requests SET consumed=true WHERE device_hash=$1", hash[:]); err != nil {
-		return DeviceToken{}, ErrUnavailable
+	if _, err := tx.ExecContext(ctx, "UPDATE device_requests SET consumed=true WHERE device_hash=?1", hash[:]); err != nil {
+		return DeviceToken{}, err
 	}
-	if err := audit(ctx, tx, personID, agentID, space, "grant_issue"); err != nil {
-		return DeviceToken{}, ErrUnavailable
+	if err := audit(ctx, tx, now, personID, agentID, space, "grant_issue"); err != nil {
+		return DeviceToken{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return DeviceToken{}, ErrUnavailable
+	if err := tx.Commit(); err != nil {
+		return DeviceToken{}, err
 	}
 	return DeviceToken{Token: token, TokenType: "Bearer", ExpiresIn: 900, AgentID: agentID}, nil
 }
 
 type permissions struct{ read, write bool }
 
-func deviceAccess(ctx context.Context, tx pgx.Tx, spaceID, personID string) (permissions, error) {
-	var space string
-	err := tx.QueryRow(ctx, "SELECT space_id FROM spaces WHERE space_id=$1 FOR SHARE", spaceID).Scan(&space)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return permissions{}, nil
-	}
-	if err != nil {
-		return permissions{}, ErrUnavailable
-	}
+func deviceAccess(ctx context.Context, tx *sql.Tx, spaceID, personID string) (permissions, error) {
 	var access permissions
-	err = tx.QueryRow(ctx, "SELECT can_read,can_write FROM memberships WHERE space_id=$1 AND person_id=$2", space, personID).Scan(&access.read, &access.write)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err := tx.QueryRowContext(ctx, "SELECT can_read,can_write FROM memberships WHERE space_id=?1 AND person_id=?2",
+		spaceID, personID).Scan(&access.read, &access.write)
+	if errors.Is(err, sql.ErrNoRows) {
 		return permissions{}, nil
 	}
 	if err != nil {
-		return permissions{}, ErrUnavailable
+		return permissions{}, err
 	}
 	return access, nil
 }
 
-func currentSession(ctx context.Context, tx pgx.Tx, principal Principal) error {
+func currentSession(ctx context.Context, tx *sql.Tx, now time.Time, principal Principal) error {
 	var current string
-	err := tx.QueryRow(ctx, `SELECT person_id FROM sessions WHERE session_id=$1 AND person_id=$2 AND expires_at>clock_timestamp()`,
-		principal.SessionID, principal.PersonID).Scan(&current)
-	return authResult(err)
+	err := tx.QueryRowContext(ctx, `SELECT person_id FROM sessions WHERE session_id=?1 AND person_id=?2 AND expires_at>?3`,
+		principal.SessionID, principal.PersonID, now.UnixMicro()).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnauthenticated
+	}
+	return err
 }

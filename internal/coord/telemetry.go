@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
@@ -17,6 +16,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 type Telemetry struct {
@@ -108,31 +109,43 @@ func (t *Telemetry) RecordBrowser(ctx context.Context, operation, outcome string
 	span.End(trace.WithTimestamp(end))
 }
 
-type querySpanKey struct{}
-
-func (t *Telemetry) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	ctx, span := t.tracer.Start(ctx, "coord.postgresql")
-	return context.WithValue(ctx, querySpanKey{}, querySpan{span, time.Now()})
-}
-
-type querySpan struct {
-	trace.Span
-	start time.Time
-}
-
-func (t *Telemetry) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
-	query, ok := ctx.Value(querySpanKey{}).(querySpan)
-	if !ok {
-		return
-	}
+// Storage reports an operation with a bounded outcome and no SQL or error text.
+func (t *Telemetry) Storage(ctx context.Context, operation string, duration time.Duration, err error) {
 	outcome := "success"
-	if data.Err != nil {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		outcome = "timeout"
+	case errors.Is(err, context.Canceled):
+		outcome = "cancelled"
+	case err != nil:
 		outcome = "error"
 	}
-	values := []attribute.KeyValue{attribute.String("component", "postgresql"), attribute.String("outcome", outcome)}
-	query.SetAttributes(values...)
-	t.observe(ctx, query.start, values)
-	query.End()
+	if failure, ok := errors.AsType[*sqlite.Error](err); ok {
+		switch failure.Code() & 0xff {
+		case sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED:
+			outcome = "contention"
+		case sqlite3.SQLITE_FULL:
+			outcome = "full"
+		case sqlite3.SQLITE_IOERR:
+			outcome = "io_error"
+		}
+	}
+	t.recordOperation(ctx, "sqlite", operation, outcome, duration)
+}
+
+func (t *Telemetry) recordOperation(ctx context.Context, component, operation, outcome string, duration time.Duration) {
+	if t == nil {
+		return
+	}
+	values := []attribute.KeyValue{
+		attribute.String("component", component),
+		attribute.String("operation", operation),
+		attribute.String("outcome", outcome),
+	}
+	end := time.Now()
+	ctx, span := t.tracer.Start(ctx, "coord."+component, trace.WithTimestamp(end.Add(-duration)), trace.WithAttributes(values...))
+	t.observeDuration(ctx, duration, values)
+	span.End(trace.WithTimestamp(end))
 }
 
 func (t *Telemetry) observe(ctx context.Context, start time.Time, values []attribute.KeyValue) {

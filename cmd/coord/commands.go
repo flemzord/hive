@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/formancehq/slack-agent/internal/publish"
 )
 
 type command struct {
@@ -93,7 +95,7 @@ func parseAuth(action string, args []string) (command, *failure) {
 	space := fs.String("space", "", "")
 	agent := fs.String("agent-name", "", "")
 	readOnly := fs.Bool("read-only", false, "")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || !safeID.MatchString(*space) ||
+	if fs.Parse(args) != nil || fs.NArg() != 0 || !publish.ValidID(*space) ||
 		strings.TrimSpace(*agent) == "" || len(*agent) > 128 {
 		return command{}, bad
 	}
@@ -131,7 +133,7 @@ func parseProduct(op operation, args []string, stdin io.Reader) (command, *failu
 	path := op.path
 	for _, k := range op.ids {
 		id := values[k]
-		if !safeID.MatchString(id) {
+		if !publish.ValidID(id) {
 			return command{}, bad
 		}
 		path = strings.ReplaceAll(path, "{"+k+"}", id)
@@ -179,7 +181,7 @@ func validArgument(key, value string) bool {
 	}
 	switch key {
 	case "entry", "recipient", "source-entry":
-		return safeID.MatchString(value)
+		return publish.ValidID(value)
 	case "recipient-kind":
 		return value == "person" || value == "agent"
 	case "after", "generation", "through", "limit", "wait-seconds":

@@ -21,35 +21,31 @@ func TestLocalBrowserFixture(t *testing.T) {
 	if os.Getenv("COORD_TEST_BROWSER") != "1" {
 		t.Skip("set COORD_TEST_BROWSER=1 for the local browser exercise")
 	}
-	_, pool := productFixture(t)
+	db := newSQLiteFixture(t)
+	seedProduct(t, db, "")
 	fake := newLoginIssuer(t)
-	if _, err := pool.Exec(t.Context(), "UPDATE people SET issuer=$1, subject='fake-subject' WHERE person_id='alice'", fake.server.URL); err != nil {
+	if _, err := db.ExecContext(t.Context(), "UPDATE people SET issuer=?, subject='fake-subject' WHERE person_id='alice'", fake.server.URL); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	server := httptest.NewUnstartedServer(mux)
 	origin := "https://" + server.Listener.Addr().String()
-	auth, err := identity.New(t.Context(), pool, identity.Config{
-		IssuerURL: fake.server.URL, PublicURL: origin, ClientID: "test-client", AllowHTTPTestIssuer: true,
+	store := &coord.Store{DB: db}
+	auth, err := identity.New(t.Context(), db, identity.Config{
+		IssuerURL: fake.server.URL, PublicURL: origin, ClientID: "test-client", AllowHTTPTestIssuer: true, Wake: store.Wake,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	httpapi.RegisterAuth(mux, auth)
-	httpapi.RegisterWeb(mux, func(r *http.Request) bool {
-		p, err := auth.Authenticate(r)
-		return err == nil && p.SessionID != ""
-	})
+	httpapi.RegisterWeb(mux, auth.Authenticate)
 	httpapi.RegisterBrowserTelemetry(mux, func(r *http.Request) bool {
 		p, err := auth.Authenticate(r)
 		return err == nil && p.SessionID != "" && auth.CheckCSRF(r)
 	}, func(_ context.Context, operation, outcome string, duration time.Duration) {
 		t.Logf("BROWSER_TELEMETRY=%s/%s/%dms", operation, outcome, duration.Milliseconds())
 	})
-	store := &coord.Store{Pool: pool}
-	stopped := make(chan struct{})
-	go func() { defer close(stopped); store.Listen(t.Context()) }()
-	t.Cleanup(func() { <-stopped })
+	startProductListener(t, store)
 	httpapi.RegisterProduct(mux, store, func(r *http.Request) (coord.Actor, error) {
 		p, err := auth.Authenticate(r)
 		if errors.Is(err, identity.ErrUnavailable) {

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/formancehq/slack-agent/internal/publish"
 )
 
 type pending struct {
@@ -48,7 +50,7 @@ func startDevice(ctx context.Context, c *client, store profileStore, form url.Va
 	}
 	var data deviceAuthorization
 	if err := json.Unmarshal(response.RawMessage, &data); err != nil || data.DeviceCode == "" ||
-		!safeID.MatchString(data.UserCode) || !validApprovalURI(c.origin, data.VerificationURI) ||
+		!publish.ValidID(data.UserCode) || !validApprovalURI(c.origin, data.VerificationURI) ||
 		data.ExpiresIn < 1 || data.ExpiresIn > 600 || data.Interval < 0 || data.Interval > 60 {
 		return nil, &failure{Code: "temporarily_unavailable"}
 	}
@@ -135,7 +137,7 @@ func completeDevice(store profileStore, p profile, response wireResponse) (any, 
 	}
 	if err := json.Unmarshal(response.RawMessage, &data); err != nil || data.AccessToken == "" ||
 		!strings.EqualFold(data.TokenType, "Bearer") || data.ExpiresIn < 1 || data.ExpiresIn > 900 ||
-		!safeID.MatchString(data.AgentID) {
+		!publish.ValidID(data.AgentID) {
 		return nil, &failure{Code: "temporarily_unavailable"}
 	}
 	p.Token = data.AccessToken

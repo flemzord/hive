@@ -4,64 +4,37 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/formancehq/slack-agent/internal/storage"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
-// Listen maintains one dedicated PostgreSQL connection for notification hints.
-// The durable entries, rather than the hints, decide every delivery.
+// Listen enables in-process notifications for the lifetime of ctx. Entries
+// and permissions are always re-read from SQLite before delivering a result.
 func (s *Store) Listen(ctx context.Context) {
-	for ctx.Err() == nil {
-		s.listenOnce(ctx)
-		timer := time.NewTimer(time.Second)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
+	s.wakeMu.Lock()
+	if s.listenError != nil {
+		s.wakeMu.Unlock()
+		return
 	}
+	stopped := make(chan struct{})
+	s.listenError = stopped
+	s.wakeMu.Unlock()
+	<-ctx.Done()
+	s.wakeMu.Lock()
+	close(stopped)
+	s.listenError = nil
+	s.wakeMu.Unlock()
 }
 
-func (s *Store) listenOnce(ctx context.Context) {
-	conn, err := s.Pool.Acquire(ctx)
-	if err != nil {
-		return
-	}
-	defer func() {
-		// A connection with an outstanding LISTEN must not be used by other
-		// pool clients. Close it rather than attempting to drain notifications.
-		raw := conn.Hijack()
-		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer cancel()
-		_ = raw.Close(stop)
-	}()
-	if _, err := conn.Exec(ctx, "LISTEN coord_wake"); err != nil {
-		return
-	}
+// Wake broadcasts a hint after a committed change in the space.
+func (s *Store) Wake(space string) {
 	s.wakeMu.Lock()
-	s.listenError = make(chan struct{})
-	s.wakeMu.Unlock()
-	defer func() {
-		s.wakeMu.Lock()
-		close(s.listenError)
-		s.listenError = nil
-		s.wakeMu.Unlock()
-	}()
-	for ctx.Err() == nil {
-		notification, err := conn.Conn().WaitForNotification(ctx)
-		if err != nil {
-			return
+	defer s.wakeMu.Unlock()
+	for wake := range s.wake[space] {
+		select {
+		case wake <- struct{}{}:
+		default:
 		}
-		s.wakeMu.Lock()
-		for wake := range s.wake[notification.Payload] {
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-		}
-		s.wakeMu.Unlock()
 	}
 }
 
@@ -115,11 +88,19 @@ type waitResult[T any] struct {
 }
 
 func waitFor[T any](ctx context.Context, s *Store, a Actor, thread string, deadline time.Time,
-	use func(pgx.Tx, scope, bool) (waitResult[T], error)) (T, error) {
+	use func(context.Context, *transaction, scope, bool) (waitResult[T], error)) (result T, err error) {
+	started := time.Now()
+	defer func() {
+		outcome := "success"
+		if err != nil {
+			outcome = PublicCode(err)
+		}
+		s.Telemetry.recordOperation(ctx, "wakeups", "read", outcome, time.Since(started))
+	}()
 	var zero T
 	var initialRevision *int64
 	read := func(final bool) (waitResult[T], error) {
-		return transact(ctx, s, func(tx pgx.Tx) (waitResult[T], error) {
+		return transact(ctx, s, func(ctx context.Context, tx *transaction) (waitResult[T], error) {
 			access, err := threadScope(ctx, tx, a, thread, false)
 			if err != nil {
 				if initialRevision != nil && (errors.Is(err, ErrAuthentication) || errors.Is(err, ErrNotFound)) {
@@ -127,12 +108,11 @@ func waitFor[T any](ctx context.Context, s *Store, a Actor, thread string, deadl
 				}
 				return waitResult[T]{}, err
 			}
-			// Compare before reading or issuing data, while the shared space
-			// lock still prevents concurrent membership changes.
+			// Compare before reading or issuing data in the same transaction.
 			if initialRevision != nil && *initialRevision != access.readRevocationRevision {
 				return waitResult[T]{}, ErrAccessRevoked
 			}
-			result, err := use(tx, access, final)
+			result, err := use(ctx, tx, access, final)
 			result.scope = access
 			return result, err
 		})
@@ -142,7 +122,10 @@ func waitFor[T any](ctx context.Context, s *Store, a Actor, thread string, deadl
 		return v.out, err
 	}
 	var space string
-	if err := s.Pool.QueryRow(ctx, "SELECT space_id FROM threads WHERE thread_id=$1", thread).Scan(&space); err != nil {
+	lookup, cancelLookup := context.WithTimeout(ctx, storage.OperationTimeout)
+	err = s.DB.QueryRowContext(lookup, "SELECT space_id FROM threads WHERE thread_id=?1", thread).Scan(&space)
+	cancelLookup()
+	if err != nil {
 		return zero, notFound(err)
 	}
 	wake, lost, cancel, err := s.subscribe(space)

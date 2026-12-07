@@ -10,6 +10,12 @@ une piste. Le contenu du fil s’affiche en texte. Les opérations du navigateur
 par l’API v1 avec la session OIDC et la protection CSRF.
 
 Sur l’accueil, changer ou désélectionner l’espace retire aussitôt la liste et les
-formulaires de l’espace précédent. Pour créer un fil ou modifier des droits, attendez
-que l’espace choisi soit affiché. Une opération déjà envoyée reste liée à l’espace
-qui était affiché au moment de l’envoi.
+formulaires de l’espace précédent. À chaque sélection, l’interface relit les droits
+d’écriture et d’administration avant d’afficher les commandes de l’espace choisi.
+Une opération déjà envoyée reste liée à l’espace qui était affiché au moment de l’envoi.
+Dans un fil ouvert, le navigateur relit l’état des réservations à leur échéance,
+même si aucun message n’arrive.
+
+Si le service est temporairement indisponible pendant l’ouverture d’une page,
+réessayez dans le navigateur. La session en cours reste utilisable au retour du
+service.

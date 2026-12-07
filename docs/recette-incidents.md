@@ -45,3 +45,58 @@ cible sont décrites dans le [guide de recette](../specs/001-incident-coordinati
 - PostgreSQL 17 confirme qu’une attente déjà ouverte se termine par `access_revoked`
   après un retrait puis un rétablissement du droit de lecture. Une nouvelle attente
   peut recevoir la réponse après le rétablissement.
+
+## Recette SQLite
+
+La recette locale utilise des fichiers temporaires et un émetteur OIDC de test. Les
+résultats PostgreSQL ci-dessus constituent la référence historique.
+
+| Critère | Résultat observé |
+| --- | --- |
+| SC-001 | Les publications concurrentes forment un préfixe contigu et attribué. Après perte de réponse, le rejeu retourne l’entrée d’origine. Un échec de l’audit annule l’entrée, sa position et la clé de rejeu. |
+| SC-002 | Cent courses à deux agents passent avec `-race`. À la frontière d’échéance, les opérations de l’ancienne génération échouent. La réservation réelle expire au bout de cinq minutes, puis l’autre agent peut la prendre. |
+| SC-003 | Les 100 entrées sont relues dans l’ordre, dont une pendant la reconnexion. La confirmation au-delà du préfixe servi est refusée. Une réponse acceptée avant l’échéance reste admissible lorsque son commit intervient après. |
+| SC-004 | Les tests refusent l’accès hors espace et terminent une attente déjà autorisée même après rétablissement du droit. Chromium affiche l’identité de l’auteur, la réponse liée et le texte inerte. Le secret fictif refusé ne figure pas dans l’instantané restauré. |
+| SC-005 | Le service refuse un second processus sur le même répertoire. Le redémarrage après SIGKILL préserve les écritures confirmées. Un essai distinct tue le processus immédiatement après le commit, avant le réveil, puis retrouve une seule entrée au rejeu. La sauvegarde en ligne est restaurée dans un répertoire isolé. Le binaire y démarre, refuse le jeton restauré après révocation et lit la position confirmée avec une nouvelle délégation. |
+| SC-006 | L’export lors d’une écriture concurrente correspond à sa borne confirmée. Un verrou prolongé renvoie une erreur temporaire. Chromium et l’API présentent la même chronologie. |
+
+`go vet`, les suites Go habituelles et intégrées avec `-race`, les scénarios
+Chromium et le test Node de télémétrie passent sur la fixture locale. Les deux binaires
+compilent avec `CGO_ENABLED=0`. La recette a aussi reproduit le refus du démarrage sur
+un fichier vide et le rejet d’un instantané sans le marqueur d’initialisation attendu.
+
+Restent à relever dans le domaine cible Formance l’inventaire des données PostgreSQL,
+les objectifs et mesures de reprise sur le volume cible, la coupure simulée de
+30 minutes, et l’appairage des trois clients dans leurs environnements approuvés.
+
+## Vérifications de convergence SQLite
+
+- La recette de restauration exécute la commande `sqlite3` documentée. Une erreur
+  intermédiaire ou une suppression ignorée annule l’invalidation. Après une
+  restauration réussie, le serveur refuse l’ancien jeton.
+- La connexion OIDC du seul sujet désigné amorce l’espace et attribue l’audit dans
+  la même transaction. Les valeurs refusées et l’échec de l’audit laissent la base
+  sans nouvel espace. Une connexion ultérieure ne rétablit pas des droits retirés.
+- La consultation d’un appairage ne rend aucun détail si la session expire dans la
+  file SQLite. Une lecture autorisée est auditée. Une page ouverte durant une
+  contention renvoie HTTP 503 et conserve la session.
+- Le collecteur de test reçoit la trace, le compteur et la durée de contention
+  SQLite de l’identité avec des attributs bornés. L’attente d’un agent reçoit
+  seulement la réponse de l’instance mentionnée.
+- Chromium vérifie la promotion et le retrait des droits lors d’une nouvelle
+  sélection d’espace. L’essai de sauvegarde simule une interruption et vérifie que
+  la préparation abandonnée est supprimée au déclenchement suivant, avec le
+  fichier source et les archives publiées préservés.
+
+Les contrôles suivants couvrent les défauts restants de la recette locale.
+
+- Les tests de nettoyage préservent la source et les fichiers auxiliaires avec
+  de vrais montages bind isolés. Les tests sans montage vérifient également le
+  refus des répertoires ambigus et des fichiers désignant la source.
+- Une confirmation initiale à zéro ne crée aucune position. La reprise et la
+  première confirmation effectives sont auditées. Les rejeux gardent la position.
+- Chromium vérifie la relecture immédiate d’une réservation qui expire entre la
+  lecture et l’affichage, ainsi que l’absence de boucle de relecture.
+- La restauration d’une copie antérieure à l’amorçage permet une nouvelle
+  connexion OIDC sans rétablir les droits retirés. La configuration de la copie
+  a été préparée sans `[bootstrap]`.

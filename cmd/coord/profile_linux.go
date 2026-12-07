@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/formancehq/slack-agent/internal/publish"
 )
 
 const tmpfsMagic = 0x01021994
@@ -31,7 +33,7 @@ type profileStore struct {
 
 func openProfile(directory, name string) (profileStore, error) {
 	name = cmp.Or(name, "default")
-	if !safeID.MatchString(name) || !filepath.IsAbs(directory) {
+	if !publish.ValidID(name) || !filepath.IsAbs(directory) {
 		return profileStore{}, errors.New("profile path is invalid")
 	}
 	base, err := os.OpenRoot(directory)
