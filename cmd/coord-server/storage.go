@@ -5,15 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/formancehq/slack-agent/internal/storage"
 )
 
 func openDatabase(path string, initialize bool) (*sql.DB, func(), error) {
-	directory, err := os.Open(filepath.Dir(path))
+	directory, err := openPrivateDirectory(filepath.Dir(path))
 	if err != nil {
-		return nil, nil, errors.New("répertoire SQLite indisponible")
+		return nil, nil, errors.New("répertoire SQLite privé requis")
 	}
 	keep := false
 	defer func() {
@@ -21,20 +20,18 @@ func openDatabase(path string, initialize bool) (*sql.DB, func(), error) {
 			_ = directory.Close()
 		}
 	}()
-	info, err := directory.Stat()
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-		return nil, nil, errors.New("répertoire SQLite privé requis")
-	}
-	if err := syscall.Flock(int(directory.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	unlock, err := lockDatabaseDirectory(directory)
+	if err != nil {
 		return nil, nil, errors.New("verrou exclusif SQLite indisponible")
 	}
-	info, err = os.Lstat(path)
+	defer func() {
+		if !keep {
+			unlock()
+		}
+	}()
+	err = validatePrivateFile(path)
 	switch {
 	case err == nil:
-		stat := info.Sys().(*syscall.Stat_t)
-		if !info.Mode().IsRegular() || stat.Nlink != 1 || info.Mode().Perm()&0o077 != 0 {
-			return nil, nil, errors.New("fichier SQLite privé et régulier requis")
-		}
 	case errors.Is(err, os.ErrNotExist) && initialize:
 		file, createErr := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if createErr != nil {
@@ -43,8 +40,13 @@ func openDatabase(path string, initialize bool) (*sql.DB, func(), error) {
 		if err := file.Close(); err != nil {
 			return nil, nil, errors.New("fermeture du fichier SQLite impossible")
 		}
-	default:
+		if err := validatePrivateFile(path); err != nil {
+			return nil, nil, errors.New("fichier SQLite privé et régulier requis")
+		}
+	case errors.Is(err, os.ErrNotExist):
 		return nil, nil, errors.New("fichier SQLite indisponible")
+	default:
+		return nil, nil, errors.New("fichier SQLite privé et régulier requis")
 	}
 	db, err := storage.Open(path, false)
 	if err != nil {
@@ -53,6 +55,7 @@ func openDatabase(path string, initialize bool) (*sql.DB, func(), error) {
 	keep = true
 	return db, func() {
 		_ = db.Close()
+		unlock()
 		_ = directory.Close()
 	}, nil
 }

@@ -26,7 +26,7 @@ func TestTelemetryRecordsFixedLabelsWithoutInput(t *testing.T) {
 		otel.SetMeterProvider(oldMeter)
 	})
 	const privateValue = "input-for-test-only"
-	_, _, _ = invoke(t, http.DefaultClient, nil, "", "entries", "post", "--unknown", privateValue)
+	_, _, _ = invoke(t, http.DefaultClient, testCLIEnv{}, "", "entries", "post", "--unknown", privateValue)
 	spans := record.Ended()
 	var metrics metricdata.ResourceMetrics
 	if err := reader.Collect(t.Context(), &metrics); err != nil {

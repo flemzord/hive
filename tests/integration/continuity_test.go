@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -54,9 +53,7 @@ func TestBackupRestoresConfirmedTimeline(t *testing.T) {
 	productResult[map[string]any](t, f.request(t, "PUT", thread+"/read-position", "",
 		map[string]string{"through": expected.Seq}), http.StatusOK)
 
-	if err := process.Signal(syscall.SIGUSR1); err != nil {
-		t.Fatal(err)
-	}
+	requestProcessBackup(t, f, process)
 	for i := range 12 {
 		productResult[testEntry](t, f.request(t, "POST", thread+"/entries", fmt.Sprintf("during-backup-%d", i),
 			map[string]string{"kind": "hypothesis", "body": fmt.Sprintf("Écriture pendant la sauvegarde %d", i)}), http.StatusCreated)
@@ -76,10 +73,8 @@ func TestBackupRestoresConfirmedTimeline(t *testing.T) {
 	if !strings.HasPrefix(strings.TrimSpace(string(checksum)), fmt.Sprintf("%x", sha256.Sum256(data))) {
 		t.Fatal("published checksum does not match the SQLite snapshot")
 	}
-	recoveryDir := t.TempDir()
-	if err := os.Chmod(recoveryDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	recoveryDir := filepath.Join(t.TempDir(), "recovery")
+	makePrivateDir(t, recoveryDir)
 	restoredPath := filepath.Join(recoveryDir, "restored.sqlite")
 	if err := os.WriteFile(restoredPath, data, 0600); err != nil {
 		t.Fatal(err)
@@ -211,9 +206,7 @@ func TestBackupRestoresConfirmedTimeline(t *testing.T) {
 	}
 
 	backup := filepath.Join(recoveryDir, "backup")
-	if err := os.Mkdir(backup, 0700); err != nil {
-		t.Fatal(err)
-	}
+	makePrivateDir(t, backup)
 	config, origin := writeServerProcessConfig(t, recoveryDir, restoredPath, backup, f.issuer)
 	recovered := serverProcessFixture{
 		ctx: f.ctx, client: &http.Client{Timeout: 5 * time.Second}, origin: origin,
@@ -229,7 +222,7 @@ func TestBackupRestoresConfirmedTimeline(t *testing.T) {
 }
 
 func restoreAccess(ctx context.Context, path string) ([]byte, error) {
-	command := exec.CommandContext(ctx, "sqlite3", "-batch", "-bail", "-init", "/dev/null", path)
+	command := exec.CommandContext(ctx, "sqlite3", "-batch", "-bail", "-init", os.DevNull, path)
 	script, err := os.Open("../../docs/restore-access.sql")
 	if err != nil {
 		return nil, err
@@ -250,11 +243,11 @@ func TestRestoreBeforeBootstrapDoesNotRestoreWithdrawnRights(t *testing.T) {
 		"subject": "fake-subject", "space_id": spaceID, "space_name": "Incident fixture",
 	}
 	writeProcessTOML(t, f.config, activeConfig)
-	process, stop := f.start(t)
+	_, stop := f.start(t)
 
 	// Capture the original database before the designated OIDC subject signs in.
-	if err := process.Signal(syscall.SIGUSR1); err != nil {
-		t.Fatal(err)
+	if output, err := f.command("backup").CombinedOutput(); err != nil {
+		t.Fatalf("backup command failed: %v: %s", err, output)
 	}
 	snapshot := awaitSnapshot(t, f)
 	session := processBrowserLogin(t, f)
@@ -304,10 +297,8 @@ func TestRestoreBeforeBootstrapDoesNotRestoreWithdrawnRights(t *testing.T) {
 	stop()
 
 	// Prepare the isolated copy with the same issuer, but a separate configuration.
-	restoreDir := t.TempDir()
-	if err := os.Chmod(restoreDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	restoreDir := filepath.Join(t.TempDir(), "restore")
+	makePrivateDir(t, restoreDir)
 	data, err := os.ReadFile(snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -422,7 +413,7 @@ func awaitSnapshot(t *testing.T, f *serverProcessFixture) string {
 		}
 		select {
 		case <-deadline:
-			t.Fatal("SIGUSR1 did not publish one complete SQLite backup")
+			t.Fatal("backup did not publish one complete SQLite snapshot")
 		case <-ticker.C:
 		case <-f.ctx.Done():
 			t.Fatal(f.ctx.Err())

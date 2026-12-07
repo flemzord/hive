@@ -31,11 +31,11 @@ func decodeConfig(r io.Reader) (config, error) {
 	}
 	c.ListenAddress = cmp.Or(c.ListenAddress, "127.0.0.1:8080")
 	c.MaxWaits = cmp.Or(c.MaxWaits, 64)
-	if !filepath.IsAbs(c.DatabasePath) || filepath.Clean(c.DatabasePath) != c.DatabasePath || c.DatabasePath == "/" {
-		return c, errors.New("database_path doit être un chemin absolu vers un fichier")
+	if !filepath.IsAbs(c.DatabasePath) || filepath.Clean(c.DatabasePath) != c.DatabasePath || !localStoragePath(c.DatabasePath) {
+		return c, errors.New("database_path doit être un chemin absolu local vers un fichier")
 	}
-	if !filepath.IsAbs(c.BackupDirectory) || filepath.Clean(c.BackupDirectory) != c.BackupDirectory || c.BackupDirectory == "/" {
-		return c, errors.New("backup_directory doit être un chemin absolu vers un répertoire")
+	if !filepath.IsAbs(c.BackupDirectory) || filepath.Clean(c.BackupDirectory) != c.BackupDirectory || !localStoragePath(c.BackupDirectory) {
+		return c, errors.New("backup_directory doit être un chemin absolu local vers un répertoire")
 	}
 	if !httpsURL(c.PublicURL, false) {
 		return c, errors.New("public_url doit être une origine HTTPS")

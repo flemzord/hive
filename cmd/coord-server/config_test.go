@@ -1,16 +1,14 @@
 package main
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestConfigRequiresHTTPSPublicURL(t *testing.T) {
-	base := `database_path = "/var/lib/coord/coord.sqlite"
-backup_directory = "/var/lib/coord-backups"
-oidc_issuer = "https://issuer.example"
-oidc_client_id = "coord-recipe"
-`
+	base := validStorageConfig(t) + issuerConfig
 	if _, err := decodeConfig(strings.NewReader(base + "public_url = \"http://coord.example\"\n")); err == nil {
 		t.Fatal("insecure public URL should be rejected")
 	}
@@ -21,14 +19,11 @@ oidc_client_id = "coord-recipe"
 }
 
 func TestSQLiteConfigRejectsRelativePaths(t *testing.T) {
-	base := `
-oidc_issuer = "https://issuer.example"
-oidc_client_id = "coord-recipe"
-public_url = "https://coord.example"
-`
+	base := issuerConfig + "public_url = \"https://coord.example\"\n"
+	dir := t.TempDir()
 	for _, cfg := range []string{
-		"database_path = \"coord.sqlite\"\nbackup_directory = \"/backups\"\n",
-		"database_path = \"/data/coord.sqlite\"\nbackup_directory = \"backups\"\n",
+		fmt.Sprintf("database_path = \"coord.sqlite\"\nbackup_directory = %q\n", dir),
+		fmt.Sprintf("database_path = %q\nbackup_directory = \"backups\"\n", filepath.Join(dir, "coord.sqlite")),
 	} {
 		if _, err := decodeConfig(strings.NewReader(base + cfg)); err == nil {
 			t.Fatal("relative storage paths should be rejected")
@@ -37,12 +32,7 @@ public_url = "https://coord.example"
 }
 
 func TestBootstrapConfigValidatesSpaceBeforeStartup(t *testing.T) {
-	base := `
-database_path = "/data/coord.sqlite"
-backup_directory = "/backups"
-oidc_issuer = "https://issuer.example"
-oidc_client_id = "coord-recipe"
-public_url = "https://coord.example"
+	base := validStorageConfig(t) + issuerConfig + `public_url = "https://coord.example"
 [bootstrap]
 subject = "operator-subject"
 space_name = "Incidents"
@@ -61,4 +51,14 @@ space_name = "Incidents"
 			t.Error("bootstrap configuration must reject missing or unsafe space identifiers")
 		}
 	}
+}
+
+const issuerConfig = `oidc_issuer = "https://issuer.example"
+oidc_client_id = "coord-recipe"
+`
+
+func validStorageConfig(t *testing.T) string {
+	t.Helper()
+	return fmt.Sprintf("database_path = %q\nbackup_directory = %q\n",
+		filepath.Join(t.TempDir(), "coord.sqlite"), t.TempDir())
 }

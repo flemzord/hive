@@ -24,10 +24,12 @@
 
 ## Sauvegarde et restauration
 
-1. L’opérateur envoie `SIGUSR1` au processus actif pour déclencher une sauvegarde vers
-   le répertoire privé configuré par `backup_directory`. Le service utilise l’API de
+1. L’opérateur lance `coord-server backup --config <fichier>` pendant que le service
+   tourne. Sous Linux et macOS, il peut aussi envoyer `SIGUSR1` au processus actif.
+   La sauvegarde vise le répertoire privé configuré par `backup_directory` et utilise l’API de
    sauvegarde SQLite, accepte une seule sauvegarde à la fois, borne la durée de
-   l’essai et conserve la dernière sauvegarde valide si l’opération échoue.
+   l’essai. La dernière sauvegarde valide est conservée si l’opération échoue.
+   Seul Linux avec `openat2` nettoie automatiquement les anciennes préparations.
 2. Le service vérifie le schéma, l’intégrité et les clés étrangères, puis synchronise
    l’instantané avant sa publication. L’opérateur conserve l’instantané et son empreinte
    sur stockage chiffré dans un domaine de panne distinct. Il consigne l’heure de fin

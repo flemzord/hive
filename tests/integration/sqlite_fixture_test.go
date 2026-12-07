@@ -21,9 +21,7 @@ func TestSQLiteServerRequiresExplicitInitialization(t *testing.T) {
 	store := filepath.Join(dir, "store")
 	backup := filepath.Join(dir, "backups")
 	for _, path := range []string{store, backup} {
-		if err := os.Mkdir(path, 0700); err != nil {
-			t.Fatal(err)
-		}
+		makePrivateDir(t, path)
 	}
 	database := filepath.Join(store, "coord.sqlite")
 	configPath := filepath.Join(dir, "coord.toml")

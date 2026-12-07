@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -33,7 +34,7 @@ func TestProcessRestartReadsConfirmedTimeline(t *testing.T) {
 	productResult[struct{ Entries []testEntry }](t, fixture.request(t, "GET", thread+"/resume", "", nil), http.StatusOK)
 	productResult[map[string]any](t, fixture.request(t, "PUT", thread+"/read-position", "",
 		map[string]string{"through": "1"}), http.StatusOK)
-	stop() // SIGKILL exercises recovery without graceful shutdown or checkpoint.
+	stop() // A forced stop exercises recovery without graceful shutdown or checkpoint.
 
 	fixture.start(t)
 	batch := productResult[struct{ Entries []testEntry }](t, fixture.request(t, "GET", thread+"/resume", "", nil), http.StatusOK)
@@ -71,9 +72,7 @@ func newServerProcessFixture(t *testing.T) *serverProcessFixture {
 	backup := filepath.Join(dir, "backup")
 	database := filepath.Join(dir, "store")
 	for _, path := range []string{backup, database} {
-		if err := os.Mkdir(path, 0700); err != nil {
-			t.Fatal(err)
-		}
+		makePrivateDir(t, path)
 	}
 	database = filepath.Join(database, "coord.sqlite")
 	configPath, origin := writeServerProcessConfig(t, dir, database, backup, issuer.server.URL)
@@ -107,7 +106,26 @@ func writeServerProcessConfig(t *testing.T, dir, database, backup, issuer string
 func buildCoordServer(t *testing.T, ctx context.Context, dir string) string {
 	t.Helper()
 	binary := filepath.Join(dir, "coord-server")
-	build := exec.CommandContext(ctx, "go", "build", "-o", binary, "../../cmd/coord-server")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	// Inject trust in the synthetic issuer into the fixture binary only. This
+	// keeps certificate verification enabled without changing the OS trust store.
+	source, err := filepath.Abs("testdata/issuer_ca.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents, err := json.Marshal(struct{ Replace map[string]string }{map[string]string{
+		"../../cmd/coord-server/issuer_test_ca.go": source,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(overlay, contents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	build := exec.CommandContext(ctx, "go", "build", "-overlay", overlay, "-o", binary, "../../cmd/coord-server")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build server: %v: %s", err, output)
 	}
@@ -116,7 +134,7 @@ func buildCoordServer(t *testing.T, ctx context.Context, dir string) string {
 
 func (f *serverProcessFixture) command(operation string) *exec.Cmd {
 	cmd := exec.CommandContext(f.ctx, f.binary, operation, "--config", f.config)
-	cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+f.cert)
+	cmd.Env = append(os.Environ(), "COORD_TEST_OIDC_CA_FILE="+f.cert)
 	return cmd
 }
 

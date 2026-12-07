@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func authorizedFixture(t *testing.T, product http.HandlerFunc) (*http.Client, map[string]string) {
+func authorizedFixture(t *testing.T, product http.HandlerFunc) (*http.Client, testCLIEnv) {
 	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

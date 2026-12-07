@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -25,11 +26,21 @@ func Open(path string, create bool) (*sql.DB, error) {
 		"_pragma": {"busy_timeout(1000)", "foreign_keys(ON)", "journal_mode(WAL)", "synchronous(FULL)"},
 		"_txlock": {"immediate"},
 	}
-	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: params.Encode()}
-	db, err := sql.Open("sqlite", dsn.String())
+	db, err := sql.Open("sqlite", FileURI(path, params))
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
 	return db, nil
+}
+
+// FileURI encodes a local SQLite path and its connection parameters.
+func FileURI(path string, params url.Values) string {
+	volume := filepath.VolumeName(path)
+	path = filepath.ToSlash(path)
+	if volume != "" && !strings.HasPrefix(path, "/") {
+		// A Windows drive is part of the path, not the URI authority.
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path, RawQuery: params.Encode()}).String()
 }

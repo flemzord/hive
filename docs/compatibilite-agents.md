@@ -10,8 +10,8 @@ exécution la version de `coord`, l’environnement agent et la destination rés
 | Gilfoyle | Le runner approuvé qui exécute les commandes de Gilfoyle. |
 
 1. L’opérateur installe le binaire `coord` dans l’environnement de l’agent et vérifie que
-   son répertoire d’exécution privé en mémoire est disponible. L’origine HTTPS `COORD_URL`
-   doit être accessible dans la politique normale de cet environnement.
+   le [stockage protégé des profils](identite.md) est disponible. L’origine HTTPS
+   `COORD_URL` doit être accessible dans la politique normale de cet environnement.
 2. L’ingénieur ouvre un fil fictif, relève ses identifiants d’espace et de fil puis choisit
    un identifiant de recette inédit pour l’agent. Il lance les commandes ci-dessous depuis
    l’environnement inscrit dans le tableau. La session humaine approuve l’appairage

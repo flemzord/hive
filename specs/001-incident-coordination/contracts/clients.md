@@ -25,9 +25,11 @@ Les commandes qui ciblent un fil acceptent `--thread ID`. Pour créer un fil, ut
 `resume ack --thread ID --through POSITION` confirme le préfixe traité.
 
 Le CLI prend son URL dans `COORD_URL`. Après approbation, les commandes d’une même
-instance réutilisent le jeton court via son répertoire d’exécution privé en mémoire
-(`XDG_RUNTIME_DIR` sur Linux, permissions 0700 pour le répertoire et 0600 pour les
-fichiers). À défaut d’un emplacement sûr, il échoue avec `secure_runtime_required`.
+instance réutilisent le jeton court via le stockage protégé du compte : répertoire
+`XDG_RUNTIME_DIR` sur `tmpfs` sous Linux (permissions 0700 pour le répertoire et
+0600 pour les fichiers), trousseau sous macOS, ou Gestionnaire d’identification
+limité à la session sous Windows. Le stockage n’allonge pas la validité du jeton.
+À défaut d’un emplacement sûr, le CLI échoue avec `secure_runtime_required`.
 Un emplacement peut être nommé par `COORD_PROFILE` pour séparer deux instances. Une
 nouvelle approbation réutilise l’identité d’instance approuvée par la personne. Le client
 ne prolonge ni une session expirée ni une réservation à l’insu de l’agent.

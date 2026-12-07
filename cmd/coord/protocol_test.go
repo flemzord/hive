@@ -9,10 +9,19 @@ import (
 	"testing"
 )
 
-func invoke(t *testing.T, client *http.Client, env map[string]string, input string, args ...string) (int, map[string]any, string) {
+type testCLIEnv struct {
+	values map[string]string
+	open   profileOpener
+}
+
+func invoke(t *testing.T, client *http.Client, env testCLIEnv, input string, args ...string) (int, map[string]any, string) {
 	t.Helper()
 	var out bytes.Buffer
-	exit := run(t.Context(), args, strings.NewReader(input), &out, func(name string) string { return env[name] }, client)
+	open := env.open
+	if open == nil {
+		open = openProfile
+	}
+	exit := run(t.Context(), args, strings.NewReader(input), &out, func(name string) string { return env.values[name] }, client, open)
 	var reply map[string]any
 	body := out.String()
 	if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
@@ -28,14 +37,14 @@ func code(reply map[string]any) string {
 }
 
 func TestInvalidCommandReportsOneSafeJSONError(t *testing.T) {
-	exit, reply, body := invoke(t, http.DefaultClient, nil, "", "entries", "post", "--unknown", "omitted-value")
+	exit, reply, body := invoke(t, http.DefaultClient, testCLIEnv{}, "", "entries", "post", "--unknown", "omitted-value")
 	if exit != 1 || code(reply) != "invalid_input" || strings.Contains(body, "omitted-value") {
 		t.Fatalf("exit %d, stdout %q", exit, body)
 	}
 }
 
 func TestPlainHTTPIsRejected(t *testing.T) {
-	exit, reply, _ := invoke(t, http.DefaultClient, map[string]string{"COORD_URL": "http://example.test"}, "", "spaces", "list")
+	exit, reply, _ := invoke(t, http.DefaultClient, testCLIEnv{values: map[string]string{"COORD_URL": "http://example.test"}}, "", "spaces", "list")
 	if exit != 1 || code(reply) != "invalid_input" {
 		t.Fatalf("unexpected result: exit %d %#v", exit, reply)
 	}
@@ -44,7 +53,7 @@ func TestPlainHTTPIsRejected(t *testing.T) {
 func TestPostRequiresJSONFromStdin(t *testing.T) {
 	reader := strings.NewReader("unparsed text")
 	var out bytes.Buffer
-	exit := run(t.Context(), []string{"entries", "post", "--thread", "thread-1", "--key", "entry-1"}, reader, &out, func(string) string { return "" }, http.DefaultClient)
+	exit := run(t.Context(), []string{"entries", "post", "--thread", "thread-1", "--key", "entry-1"}, reader, &out, func(string) string { return "" }, http.DefaultClient, openProfile)
 	if exit != 1 || !bytes.Contains(out.Bytes(), []byte("invalid_input")) {
 		t.Fatalf("unexpected stdout %q, exit %d", &out, exit)
 	}
@@ -61,7 +70,7 @@ func TestInvalidArgumentsNeverReachTheHTTPTransport(t *testing.T) {
 		{"auth", "start", "--space", "space-1", "--agent-name", " "},
 		{"version", "unexpected"},
 	} {
-		exit, reply, _ := invoke(t, http.DefaultClient, nil, "", args...)
+		exit, reply, _ := invoke(t, http.DefaultClient, testCLIEnv{}, "", args...)
 		if exit != 1 || code(reply) != "invalid_input" {
 			t.Fatalf("%v: unexpected result: exit %d %#v", args, exit, reply)
 		}
@@ -69,7 +78,7 @@ func TestInvalidArgumentsNeverReachTheHTTPTransport(t *testing.T) {
 }
 
 func TestPostEnforcesBodyLimit(t *testing.T) {
-	exit, reply, _ := invoke(t, http.DefaultClient, nil, strings.Repeat("x", 65537), "entries", "post", "--thread", "thread-1", "--key", "entry-1")
+	exit, reply, _ := invoke(t, http.DefaultClient, testCLIEnv{}, strings.Repeat("x", 65537), "entries", "post", "--thread", "thread-1", "--key", "entry-1")
 	if exit != 1 || code(reply) != "payload_too_large" {
 		t.Fatalf("unexpected result: exit %d %#v", exit, reply)
 	}

@@ -1,25 +1,35 @@
 # Développement
 
-Le serveur et le CLI ciblent Linux. Sur macOS, effectuez les étapes ci-dessous
-dans une VM Linux. Le CLI exige un `XDG_RUNTIME_DIR` privé sur `tmpfs` pour
-stocker ses identifiants. Le serveur utilise `openat2` pour sécuriser le
-nettoyage des sauvegardes interrompues.
+Le serveur et le CLI se compilent avec Go 1.26 sous Linux, macOS et Windows.
+Consultez les prérequis locaux pour le [CLI](identite.md) et le
+[serveur](exploitation.md#démarrer-le-service).
 
 Le projet utilise Go 1.26 et SQLite embarqué. Les scripts Spec Kit gardent la
 spécification, le modèle et les [contrats v1](../specs/001-incident-coordination/contracts/http-v1.md).
 Le service sert l’API et les ressources web depuis le même binaire. Le CLI se compile
 séparément.
 
-Sous Linux, avec les flakes Nix activés, lancez `nix develop` depuis la racine pour
-disposer de Go 1.26, Node.js et `sqlite3`. Si le hook direnv est déjà configuré
-dans votre shell, lancez `direnv allow` une fois pour charger cet environnement
-automatiquement à l’entrée dans le dépôt.
+Le flake fournit Go 1.26, Node.js et `sqlite3` sous Linux (x86-64 et ARM64) et
+macOS (Apple Silicon). Lancez `nix develop` depuis la racine ou `direnv allow`
+si le hook direnv est configuré. Sur Windows et sur les Mac Intel, installez
+Go 1.26 directement sur l’hôte. Node.js sert uniquement aux tests JavaScript.
 
 ```sh
 CGO_ENABLED=0 go build -o ./bin/coord-server ./cmd/coord-server
 CGO_ENABLED=0 go build -o ./bin/coord ./cmd/coord
 go test -race ./...
 go test -race -tags=integration -count=1 ./cmd/coord-server ./tests/integration/...
+```
+
+Sous Windows, lancez ces commandes dans PowerShell. Le `-race` de Go nécessite
+un compilateur MinGW-w64 compatible ; les commandes ci-dessous n’en ont pas besoin.
+
+```powershell
+$env:CGO_ENABLED = '0'
+go build -o ./bin/coord-server.exe ./cmd/coord-server
+go build -o ./bin/coord.exe ./cmd/coord
+go test ./...
+go test -tags=integration -count=1 ./cmd/coord-server ./tests/integration/...
 ```
 
 Les contrôles navigateur déterministes utilisent Chromium via `agent-browser`.

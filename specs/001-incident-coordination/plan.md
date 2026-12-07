@@ -40,8 +40,10 @@ Une lecture auditée peut attendre l’écrivain en cours avant de livrer son r�
 pour la chronologie. Adapter les barrières de test et vérifier la borne confirmée après
 commit ou annulation, ainsi que l’erreur temporaire après épuisement du délai de contention.
 
-**Target Platform**: Linux sur une infrastructure contrôlée par Formance, dans un domaine de
-panne distinct de la production surveillée. Navigateurs d’entreprise et terminaux agents.
+**Target Platform**: Le serveur et le CLI fonctionnent sous Linux, macOS et Windows.
+Le déploiement du pilote reste sur Linux, sur une infrastructure contrôlée par Formance
+dans un domaine de panne distinct de la production surveillée. Navigateurs d’entreprise
+et terminaux agents.
 
 **Project Type**: Service web, API HTTPS JSON versionnée et client CLI dans un module Go.
 

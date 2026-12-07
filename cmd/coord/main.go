@@ -13,7 +13,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	flush := startTelemetry(ctx, os.Getenv("COORD_TELEMETRY_URL"))
-	exit := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Getenv, http.DefaultClient)
+	exit := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Getenv, http.DefaultClient, openProfile)
 	stop()
 	flush()
 	os.Exit(exit)
@@ -24,10 +24,10 @@ type failure struct {
 	RequestID string `json:"request_id,omitempty"`
 }
 
-func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, env func(string) string, transport *http.Client) (exit int) {
+func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, env func(string) string, transport *http.Client, open profileOpener) (exit int) {
 	ctx, observe := observeOperation(ctx, args)
 	defer func() { observe(exit) }()
-	data, problem := execute(ctx, args, stdin, env, transport)
+	data, problem := execute(ctx, args, stdin, env, transport, open)
 	enc := json.NewEncoder(stdout)
 	if problem != nil {
 		_ = enc.Encode(struct {
@@ -41,7 +41,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, 
 	return 0
 }
 
-func execute(ctx context.Context, args []string, stdin io.Reader, env func(string) string, transport *http.Client) (any, *failure) {
+func execute(ctx context.Context, args []string, stdin io.Reader, env func(string) string, transport *http.Client, open profileOpener) (any, *failure) {
 	command, problem := parseCommand(args, stdin)
 	if problem != nil {
 		return nil, problem
@@ -53,7 +53,7 @@ func execute(ctx context.Context, args []string, stdin io.Reader, env func(strin
 	if problem != nil {
 		return nil, problem
 	}
-	store, err := openProfile(env("XDG_RUNTIME_DIR"), env("COORD_PROFILE"))
+	store, err := open(env("XDG_RUNTIME_DIR"), env("COORD_PROFILE"))
 	if err != nil {
 		return nil, &failure{Code: "secure_runtime_required"}
 	}

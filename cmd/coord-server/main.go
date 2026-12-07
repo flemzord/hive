@@ -28,8 +28,8 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	if len(os.Args) < 2 || (os.Args[1] != "serve" && os.Args[1] != "init-db") {
-		fmt.Fprintln(os.Stderr, "usage: coord-server (serve|init-db) --config PATH")
+	if len(os.Args) < 2 || (os.Args[1] != "serve" && os.Args[1] != "init-db" && os.Args[1] != "backup") {
+		fmt.Fprintln(os.Stderr, "usage: coord-server (serve|init-db|backup) --config PATH")
 		os.Exit(2)
 	}
 	command := os.Args[1]
@@ -58,6 +58,9 @@ func start(command, path string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if command == "backup" {
+		return backupCommand(ctx, cfg)
+	}
 	if command == "init-db" {
 		db, release, err := openDatabase(cfg.DatabasePath, true)
 		if err != nil {
@@ -79,10 +82,11 @@ func serve(ctx context.Context, cfg config) error {
 		return err
 	}
 	defer release()
-	backupDir, err := os.Stat(cfg.BackupDirectory)
-	if err != nil || !backupDir.IsDir() || backupDir.Mode().Perm()&0o077 != 0 {
+	backupDir, err := openPrivateDirectory(cfg.BackupDirectory)
+	if err != nil {
 		return errors.New("répertoire de sauvegarde privé requis")
 	}
+	_ = backupDir.Close()
 	if err := requireInitialized(setup, db); err != nil {
 		return err
 	}
@@ -108,8 +112,8 @@ func serve(ctx context.Context, cfg config) error {
 	}
 	live, stopLive := context.WithCancel(context.Background())
 	requests := make(chan os.Signal, 1)
-	signal.Notify(requests, syscall.SIGUSR1)
-	defer signal.Stop(requests)
+	stopBackupSignal := notifyBackupSignal(requests)
+	defer stopBackupSignal()
 	backupDone := make(chan struct{})
 	go func() {
 		defer close(backupDone)
