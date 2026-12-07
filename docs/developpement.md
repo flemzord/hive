@@ -5,6 +5,11 @@ spécification, le modèle et les [contrats v1](../specs/001-incident-coordinati
 Le service sert l’API et les ressources web depuis le même binaire. Le CLI se compile
 séparément.
 
+Avec les flakes Nix activés, lancez `nix develop` depuis la racine pour
+disposer de Go 1.26, Node.js et `sqlite3`. Si le hook direnv est déjà configuré
+dans votre shell, lancez `direnv allow` une fois pour charger cet environnement
+automatiquement à l’entrée dans le dépôt.
+
 ```sh
 CGO_ENABLED=0 go build -o ./bin/coord-server ./cmd/coord-server
 CGO_ENABLED=0 go build -o ./bin/coord ./cmd/coord

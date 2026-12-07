@@ -5,6 +5,7 @@
 *.exe
 .env
 .env.*
+/.direnv/
 *.log
 *.tmp
 *.swp
