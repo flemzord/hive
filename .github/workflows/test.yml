@@ -38,7 +38,7 @@ jobs:
       - name: Build both binaries without CGO
         env:
           CGO_ENABLED: '0'
-        run: go build -tags=ts_omit_logtail,ts_omit_netlog -o bin/ ./cmd/hived ./cmd/hive
+        run: go build '-tags=ts_omit_logtail,ts_omit_netlog' -o bin/ ./cmd/hived ./cmd/hive
       - name: Run Go tests
         env:
           CGO_ENABLED: '1'
