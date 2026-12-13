@@ -14,3 +14,9 @@
 Thumbs.db
 .vscode/
 .idea/
+node_modules/
+/web/dist/
+/web/static/dist/
+/web/test-results/
+/web/playwright-report/
+/.hive/

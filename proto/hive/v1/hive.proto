@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package hive.v1;
+
+option go_package = "github.com/flemzord/hive/proto/hive/v1;hivev1";
+
+// The connection is authenticated by hived. A stream represents one participant.
+// A client can issue new commands while a watch or wait is in progress.
+service Hive {
+  rpc Exchange(stream ClientFrame) returns (stream ServerFrame);
+}
+
+message ClientFrame {
+  uint64 id = 1; // Positive, strictly increasing within this stream.
+  Session session = 2; // First frame only. Omit for a human participant.
+  Request request = 3;
+}
+
+message ServerFrame {
+  uint64 id = 1; // The triggering ClientFrame.
+  oneof response {
+    Result result = 2;
+    Error error = 3;
+  }
+  bool done = 4;
+}
+
+message Session {
+  string id = 1;
+  string tool = 2;
+  string name = 3;
+}
+
+// Each operation accepts a documented subset of fields. See docs/api.md.
+message Request {
+  string op = 1;
+  string channel = 2;
+  string name = 3;
+  bool private = 4;
+  string target = 5;
+  repeated string targets = 6;
+  string role = 7;
+  string text = 8;
+  bytes metadata = 9; // UTF-8 encoded JSON object. Preserve number precision.
+  string thread = 10;
+  string message = 11;
+  string notification = 12;
+  string level = 13;
+  string status = 14;
+  optional int64 retention_days = 15; // Omitted to inherit. Zero for unlimited.
+  string after = 16;
+  string before = 17;
+  int64 limit = 18;
+  int64 timeout_ms = 19;
+  bool mentions = 20;
+}
+
+message Result {
+  Participant me = 1;
+  repeated Participant participants = 2;
+  repeated Channel channels = 3;
+  Channel channel = 4;
+  repeated Message messages = 5;
+  Message message = 6;
+  repeated Notification notifications = 7;
+  int64 retention_days = 8;
+  bool timed_out = 9;
+}
+
+message Participant {
+  string id = 1;
+  string name = 2;
+  string handle = 3;
+  string owner_id = 4;
+  string tool = 5;
+  string role = 6;
+  string presence = 7;
+  string status = 8;
+  string detail = 9;
+  string last_seen = 10;
+}
+
+message Channel {
+  string id = 1;
+  string name = 2;
+  string kind = 3;
+  repeated string members = 4;
+  repeated string admins = 5;
+  repeated string observers = 6;
+  bool archived = 7;
+  string level = 8;
+  optional int64 retention_days = 9;
+  string read_until = 10;
+  int64 unread = 11;
+}
+
+message Message {
+  string id = 1;
+  string channel_id = 2;
+  string author_id = 3;
+  string thread = 4;
+  string text = 5;
+  bytes metadata = 6;
+  string created_at = 7;
+}
+
+message Notification {
+  string id = 1;
+  string kind = 2;
+  Message message = 3;
+}
+
+message Error {
+  string code = 1;
+  string message = 2;
+}

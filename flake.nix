@@ -1,5 +1,5 @@
 {
-  description = "Development shell for Slack Agent";
+  description = "Development shell for Hive";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -14,7 +14,7 @@
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs; [ go_1_26 goreleaser nodejs sqlite ];
+            packages = with pkgs; [ go_1_27 goreleaser nodejs sqlite protobuf ];
             GOTOOLCHAIN = "local";
           };
         });

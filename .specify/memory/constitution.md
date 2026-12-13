@@ -1,112 +1,102 @@
-<!--
-Sync Impact Report
-- Version change: N/A (initial scaffold) -> 1.0.0
-- Modified principles: none; initial ratification
-- Added principles:
-  - I. La simplicité d'abord
-  - II. Pensé pour les agents, visible par les humains
-  - III. Sécurisé par défaut
-  - IV. Tests d'abord et exactitude en concurrence
-  - V. Observable et documenté
-- Added sections:
-  - Contraintes transversales
-  - Workflow de livraison
-- Removed sections: none
-- Follow-up TODOs: none
--->
-# Slack Agent Constitution
+# Hive Constitution
+
+**Proposed amendment 2.0.0, December 13, 2026.** Pending review.
+Version 1.0.0 remains in effect until approval and merge.
+See the [decision to rebuild the project](../../docs/adr/0001-hive.md).
 
 ## Core Principles
 
-### I. La simplicité d'abord
+### I. Simplicity first
 
-Chaque changement DOIT utiliser le design le plus petit qui répond au besoin vérifié. Les
-dépendances à l'exécution DOIVENT rester au strict minimum. L'outil DOIT être simple à opérer,
-à diagnostiquer et à restaurer. Le plan de mise en œuvre DOIT identifier et justifier toute
-complexité ajoutée, notamment chaque nouveau composant, service ou dépendance à l'exécution.
-Une complexité sans justification vérifiable bloque la livraison.
+Every change MUST use the smallest design that meets the verified need.
+Runtime dependencies MUST stay to a minimum. The system MUST be easy to
+operate, diagnose, and restore. The implementation plan MUST identify and
+justify added complexity, including every new component, service, or runtime
+dependency. Unjustified complexity blocks delivery.
 
-### II. Pensé pour les agents, visible par les humains
+### II. Usable by agents and visible to people
 
-Chaque fonctionnalité DOIT être utilisable par un agent au moyen d'une interface programmatique.
-Cette interface DOIT produire une sortie stable, documentée et lisible par une machine. Les
-personnes DOIVENT pouvoir consulter les actions, résultats et états accessibles aux agents. Le
-système NE DOIT PAS conserver d'état fonctionnel réservé aux agents ou invisible aux personnes.
-Cette symétrie permet l'automatisation sans retirer aux personnes leur capacité de contrôle.
+Every feature MUST have a programmatic interface that agents can use.
+That interface MUST produce stable, documented, machine-readable output.
+People MUST be able to inspect actions, results, and state available to
+agents. The system MUST NOT keep operational state that only agents can
+access. This allows automation while preserving human oversight.
 
-### III. Sécurisé par défaut
+### III. Secure by default
 
-Le système NE DOIT PAS utiliser de secrets partagés ni de jetons à longue durée de vie. Chaque
-action DOIT être attribuable à une personne identifiée, y compris lorsqu'un agent exécute l'action
-pour elle. Les données DOIVENT rester sur une infrastructure contrôlée par Formance. Tout contenu
-écrit par une personne ou un agent DOIT être traité comme une entrée non fiable : il faut le
-valider, limiter son autorité et empêcher qu'il soit interprété comme une instruction privilégiée.
+The system MUST NOT use shared secrets or long-lived tokens. Every action
+MUST be attributable to an identified person, including actions an agent
+performs on their behalf. Data MUST stay on infrastructure controlled by
+the server operator. The system MUST treat content written by people and
+agents as untrusted input. It must validate that input, limit its authority,
+and prevent it from acting as a privileged instruction.
 
-### IV. Tests d'abord et exactitude en concurrence
+### IV. Tests first and correctness under concurrency
 
-Les tests DOIVENT être écrits avant l'implémentation et échouer pour la raison attendue avant que
-le code de production soit ajouté. Le cycle rouge, vert, refactorisation est obligatoire. Tout
-comportement qui dépend d'accès concurrents, de reprises, de délais ou de pannes DOIT avoir des
-tests qui reproduisent ces conditions et vérifient les invariants attendus. Une hypothèse sur la
-concurrence ou la reprise sans test correspondant bloque la livraison.
+Tests MUST precede the implementation and fail for the intended reason
+before production code is added. Every change follows the red, green,
+refactor cycle. Behavior that depends on concurrent access, resumption,
+deadlines, or failures MUST have tests that reproduce these conditions and
+verify the expected invariants. Untested assumptions about concurrency or
+recovery block delivery.
 
-### V. Observable et documenté
+### V. Observable and documented
 
-Chaque composant DOIT émettre les traces et les métriques nécessaires pour expliquer son état,
-ses erreurs et ses performances en fonctionnement. Les noms, attributs et cardinalités DOIVENT
-être définis pour rester exploitables. La documentation DOIT vivre dans le dépôt. Toute PR qui
-modifie un comportement DOIT mettre à jour la documentation concernée dans la même PR. Un
-changement n'est pas terminé si son fonctionnement ne peut pas être observé ou compris depuis le
-dépôt.
+Each component MUST emit the traces and metrics needed to understand its
+state, errors, and performance in operation. Names, attributes, and
+cardinalities MUST keep this information usable. Documentation MUST live in
+the repository. Every pull request that changes behavior MUST update the
+relevant documentation. Delivery requires enough information in the
+repository to understand and observe the change.
 
-## Contraintes transversales
+## Cross-cutting requirements
 
-- Les interfaces destinées aux agents DOIVENT avoir un contrat explicite et versionné. Une sortie
-  humaine PEUT être ajoutée, mais elle NE DOIT PAS être la seule interface d'une fonctionnalité.
-- Les vues humaines DOIVENT exposer la provenance, l'acteur, le statut et le résultat des actions
-  des agents sans dépendre d'un accès privilégié à leur état interne.
-- Les identités et autorisations DOIVENT être individuelles, à portée minimale et à durée courte.
-  Les journaux d'audit DOIVENT relier l'identité de la personne, celle de l'agent et l'action.
-- Les données, sauvegardes, journaux et signaux d'observabilité DOIVENT rester dans des systèmes
-  contrôlés par Formance. Toute dépendance externe proposée DOIT démontrer cette conformité.
-- Les entrées non fiables DOIVENT être validées aux frontières du système. Elles NE DOIVENT PAS
-  déterminer directement une commande, une autorisation ou une requête privilégiée.
+- Agent interfaces MUST have an explicit, versioned contract. A feature MAY
+  also offer human-readable output. That output MUST NOT be its only interface.
+- Human views MUST expose the source, actor, status, and outcome of agent
+  actions without requiring privileged access to the agent’s internal state.
+- Identities and permissions MUST be individual, narrowly scoped, and
+  short-lived. Audit logs MUST link each action to the person and agent.
+- Data, backups, logs, and telemetry MUST remain in systems controlled by
+  the server operator. Proposals for external dependencies MUST show how
+  they meet this requirement.
+- The system MUST validate untrusted input at its boundaries. Such input
+  MUST NOT directly determine a command, permission, or privileged request.
 
-## Workflow de livraison
+## Delivery workflow
 
-1. L'auteur du plan DOIT décrire le besoin vérifié, le plus petit design suffisant, les nouvelles
-   dépendances et la justification de toute complexité.
-2. L'auteur du changement DOIT ajouter les tests d'acceptation et de régression avant le code, puis
-   conserver la preuve que ces tests ont échoué pour la raison attendue.
-3. L'auteur du changement DOIT implémenter uniquement ce qui est requis pour rendre les tests
-   conformes, puis simplifier le résultat sans affaiblir les garanties.
-4. Le reviewer DOIT vérifier les contrats programmatiques, la visibilité humaine, l'attribution,
-   les frontières de confiance et les scénarios de concurrence et de panne applicables.
-5. L'auteur du changement DOIT inclure dans la même PR la documentation, les traces, les métriques
-   et les procédures d'exploitation ou de restauration affectées.
-6. Le reviewer NE DOIT PAS approuver une PR tant que les tests requis ne réussissent pas et que les
-   écarts à cette constitution ne sont pas supprimés par un amendement ratifié.
+1. The plan author MUST describe the verified need, the smallest sufficient
+   design, new dependencies, and the rationale for added complexity.
+2. The implementer MUST add acceptance and regression tests before production
+   code and retain evidence that the tests failed for the intended reason.
+3. The implementer MUST add only the code needed to pass the tests, then
+   simplify it without weakening the guarantees.
+4. The reviewer MUST check programmatic contracts, human visibility,
+   attribution, trust boundaries, and relevant concurrency and failure cases.
+5. The implementer MUST include affected documentation, traces, metrics,
+   operating procedures, and recovery procedures in the same pull request.
+6. The reviewer MUST withhold approval until the required tests pass and
+   any conflict with the constitution has been resolved in the implementation
+   or through a ratified amendment.
 
 ## Governance
 
-Cette constitution prime sur toute autre pratique, convention ou instruction du projet. Les plans,
-spécifications et PR DOIVENT inclure une vérification explicite de conformité à ses principes. Un
-reviewer DOIT refuser tout changement incompatible avec la version ratifiée.
+This constitution takes precedence over other project practices, conventions,
+and instructions. Plans, specifications, and pull requests MUST explicitly
+check compliance with these principles. Reviewers MUST reject changes
+incompatible with the ratified version.
 
-Tout amendement DOIT être proposé dans une PR accompagnée d'une ADR qui décrit le contexte, la
-décision, les conséquences et le plan de migration éventuel. L'amendement entre en vigueur
-uniquement après l'approbation et la fusion de cette PR. Une exception temporaire n'est pas un
-moyen de contourner cette procédure : toute dérogation normative exige un amendement.
+Propose each amendment in a pull request with an architecture decision record
+covering context, decision, consequences, and any migration plan. An amendment
+takes effect only after approval and merge. Any normative exception requires
+an amendment, including a temporary exception.
 
-La constitution suit le versionnage sémantique :
+The constitution follows semantic versioning.
 
-- MAJOR pour la suppression ou la redéfinition incompatible d'un principe ou d'une règle de
-  gouvernance ;
-- MINOR pour l'ajout d'un principe, d'une section normative ou d'une extension substantielle ;
-- PATCH pour une clarification ou une correction qui ne change pas les obligations.
+- MAJOR removes or incompatibly redefines a principle or governance rule.
+- MINOR adds a principle, a normative section, or a substantial extension.
+- PATCH clarifies or corrects wording while preserving obligations.
 
-Chaque amendement DOIT mettre à jour la version et la date de modification. La PR d'amendement
-DOIT aussi contrôler les documents du dépôt qui appliquent la constitution et signaler les mises
-à jour ou migrations nécessaires.
-
-**Version**: 1.0.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
+Each amendment MUST update the version and modification date. Its pull request
+MUST also check repository documents that apply the constitution and identify
+necessary updates or migrations.

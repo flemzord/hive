@@ -1,0 +1,85 @@
+export interface Participant {
+  id: string;
+  name: string;
+  handle: string;
+  owner_id?: string;
+  tool?: string;
+  role: string;
+  presence: string;
+  status?: string;
+  detail?: string;
+  last_seen: string;
+}
+export interface Channel {
+  id: string;
+  name: string;
+  kind: string;
+  members?: string[];
+  admins?: string[];
+  observers?: string[];
+  archived?: boolean;
+  level?: string;
+  retention_days?: number;
+  read_until?: string;
+  unread: number;
+}
+export interface Message {
+  id: string;
+  channel_id: string;
+  author_id: string;
+  thread?: string;
+  text: string;
+  metadata?: unknown;
+  created_at: string;
+}
+export interface Notification {
+  id: string;
+  kind: string;
+  message: Message;
+}
+export interface Result {
+  me?: Participant;
+  participants?: Participant[];
+  channels?: Channel[];
+  channel?: Channel;
+  messages?: Message[];
+  message?: Message;
+  notifications?: Notification[];
+  retention_days?: number;
+}
+export type Request = {
+  op: string;
+  channel?: string;
+  name?: string;
+  private?: boolean;
+  target?: string;
+  targets?: string[];
+  role?: string;
+  text?: string;
+  metadata?: unknown;
+  thread?: string;
+  message?: string;
+  notification?: string;
+  level?: string;
+  status?: string;
+  retention_days?: number;
+  before?: string;
+  after?: string;
+  limit?: number;
+};
+export async function action(request: Request): Promise<Result> {
+  const response = await fetch("/api/v1/action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  const result = await response.json();
+  if (!response.ok)
+    throw new Error(result.message || "The request failed. Please try again.");
+  return result as Result;
+}
+
+export type RunAction = (
+  request: Request,
+  after?: (result: Result) => void,
+) => Promise<boolean>;

@@ -1,21 +1,27 @@
 version: 2
 
-project_name: slack-agent
+project_name: hive
 
 env:
   - CGO_ENABLED=0
 
+before:
+  hooks:
+    - npm --prefix web ci
+    - npm --prefix web run build
+
 builds:
-  - id: coord
-    main: ./cmd/coord
-    binary: coord
+  - id: hive
+    main: ./cmd/hive
+    binary: hive
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
-    ldflags: [-s -w]
-  - id: coord-server
-    main: ./cmd/coord-server
-    binary: coord-server
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+  - id: hived
+    main: ./cmd/hived
+    binary: hived
+    tags: [ts_omit_logtail, ts_omit_netlog]
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
@@ -23,8 +29,8 @@ builds:
       - "-s -w -X main.version={{ .Version }}"
 
 archives:
-  - id: slack-agent
-    ids: [coord, coord-server]
+  - id: hive
+    ids: [hive, hived]
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -32,6 +38,12 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md
+      - docs/*.md
+      - docs/adr/*.md
+      - specs/001-hive/spec.md
+      - proto/hive/v1/hive.proto
+      - internal/api/types.go
+      - web/static/Inter-LICENSE.txt
 
 checksum:
   name_template: checksums.txt

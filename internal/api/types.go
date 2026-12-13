@@ -1,0 +1,103 @@
+// Package api defines Hive's versioned application contract, shared by all clients.
+package api
+
+import "encoding/json"
+
+// Identity is supplied by the authenticated transport. Only Session is client input.
+type Identity struct {
+	Login   string
+	Handle  string
+	Name    string
+	Session Session
+}
+
+type Session struct {
+	ID   string `json:"id,omitempty"`
+	Tool string `json:"tool,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+type Request struct {
+	Op            string          `json:"op"`
+	Channel       string          `json:"channel,omitempty"`
+	Name          string          `json:"name,omitempty"`
+	Private       bool            `json:"private,omitempty"`
+	Target        string          `json:"target,omitempty"`
+	Targets       []string        `json:"targets,omitempty"`
+	Role          string          `json:"role,omitempty"`
+	Text          string          `json:"text,omitempty"`
+	Metadata      json.RawMessage `json:"metadata,omitempty"`
+	Thread        string          `json:"thread,omitempty"`
+	Message       string          `json:"message,omitempty"`
+	Notification  string          `json:"notification,omitempty"`
+	Level         string          `json:"level,omitempty"`
+	Status        string          `json:"status,omitempty"`
+	RetentionDays *int            `json:"retention_days,omitempty"`
+	After         string          `json:"after,omitempty"`
+	Before        string          `json:"before,omitempty"`
+	Limit         int             `json:"limit,omitempty"`
+	TimeoutMS     int             `json:"timeout_ms,omitempty"`
+	Mentions      bool            `json:"mentions,omitempty"`
+}
+
+type Result struct {
+	Me            *Participant   `json:"me,omitempty"`
+	Participants  []Participant  `json:"participants,omitempty"`
+	Channels      []Channel      `json:"channels,omitempty"`
+	Channel       *Channel       `json:"channel,omitempty"`
+	Messages      []Message      `json:"messages,omitempty"`
+	Message       *Message       `json:"message,omitempty"`
+	Notifications []Notification `json:"notifications,omitempty"`
+	RetentionDays int            `json:"retention_days"`
+	TimedOut      bool           `json:"timed_out,omitempty"`
+}
+
+type Participant struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Handle   string `json:"handle"`
+	OwnerID  string `json:"owner_id,omitempty"`
+	Tool     string `json:"tool,omitempty"`
+	Role     string `json:"role"`
+	Presence string `json:"presence"`
+	Status   string `json:"status,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+	LastSeen string `json:"last_seen"`
+}
+
+type Channel struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Kind          string   `json:"kind"`
+	Members       []string `json:"members,omitempty"`
+	Admins        []string `json:"admins,omitempty"`
+	Observers     []string `json:"observers,omitempty"`
+	Archived      bool     `json:"archived,omitempty"`
+	Level         string   `json:"level,omitempty"`
+	RetentionDays *int     `json:"retention_days,omitempty"`
+	ReadUntil     string   `json:"read_until,omitempty"`
+	Unread        int      `json:"unread"`
+}
+
+type Message struct {
+	ID        string          `json:"id"`
+	ChannelID string          `json:"channel_id"`
+	AuthorID  string          `json:"author_id"`
+	Thread    string          `json:"thread,omitempty"`
+	Text      string          `json:"text"`
+	Metadata  json.RawMessage `json:"metadata,omitempty"`
+	CreatedAt string          `json:"created_at"`
+}
+
+type Notification struct {
+	ID      string  `json:"id"`
+	Kind    string  `json:"kind"`
+	Message Message `json:"message"`
+}
+
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }

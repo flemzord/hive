@@ -1,0 +1,275 @@
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { AtSign, Braces, Send } from "lucide-solid";
+import type { Participant, Request } from "./api";
+import "./composer.css";
+export function Composer(props: {
+  participants?: Participant[];
+  threadId?: string;
+  channelId: string;
+  channelName: string;
+  busy: boolean;
+  onError: (message: string) => void;
+  send: (request: Request) => Promise<boolean>;
+}) {
+  const [text, setText] = createSignal("");
+  const [metadata, setMetadata] = createSignal("");
+  const [showMetadata, setShowMetadata] = createSignal(false);
+  const [sending, setSending] = createSignal(false);
+  const [mention, setMention] = createSignal<{
+    start: number;
+    end: number;
+    query: string;
+  }>();
+  const [highlighted, setHighlighted] = createSignal<string>();
+  const listId = createUniqueId();
+  let input!: HTMLTextAreaElement;
+  const options = createMemo(() => {
+    if (!mention()) return [];
+    const query = mention()?.query.toLocaleLowerCase("en") || "";
+    const all = [
+      { handle: "here", name: "Members online" },
+      { handle: "channel", name: "All channel members" },
+      ...(props.participants || [])
+        .filter((p) => p.handle && p.presence !== "archived")
+        .map((p) => ({ handle: p.handle, name: p.name })),
+    ];
+    const seen = new Set<string>();
+    return all.filter((p) => {
+      const handle = p.handle.toLowerCase();
+      if (seen.has(handle)) return false;
+      seen.add(handle);
+      return (
+        handle.includes(query) || p.name.toLocaleLowerCase("en").includes(query)
+      );
+    });
+  });
+  // A roster update may insert or remove options while the user is typing.
+  const active = createMemo(() =>
+    highlighted() ? options().findIndex((p) => p.handle === highlighted()) : 0,
+  );
+  function updateMention(value: string, cursor: number) {
+    const before = value.slice(0, cursor);
+    const found = /(?:^|[^\p{L}\p{N}_@])@([A-Za-z0-9._-]*)$/u.exec(before);
+    if (!found) {
+      setMention(undefined);
+      return;
+    }
+    setMention({
+      start: cursor - found[1].length - 1,
+      end:
+        cursor +
+        (value.slice(cursor).match(/^[A-Za-z0-9._-]*/)?.[0].length || 0),
+      query: found[1],
+    });
+    setHighlighted(undefined);
+  }
+  function choose(handle: string) {
+    const range = mention();
+    if (!range) return;
+    const value = text();
+    const suffix = value.slice(range.end);
+    const hasSpace = suffix.startsWith(" ");
+    const replacement = `@${handle}${hasSpace ? "" : " "}`;
+    setText(value.slice(0, range.start) + replacement + suffix);
+    setMention(undefined);
+    const cursor = range.start + replacement.length + (hasSpace ? 1 : 0);
+    queueMicrotask(() => {
+      input.focus();
+      input.setSelectionRange(cursor, cursor);
+    });
+  }
+  function insertMention() {
+    const start = input.selectionStart,
+      end = input.selectionEnd;
+    const value = text();
+    const prefix = start > 0 && !/\s/.test(value[start - 1]) ? " @" : "@";
+    const next = value.slice(0, start) + prefix + value.slice(end);
+    setText(next);
+    const cursor = start + prefix.length;
+    setMention({ start: cursor - 1, end: cursor, query: "" });
+    setHighlighted(undefined);
+    queueMicrotask(() => {
+      input.focus();
+      input.setSelectionRange(cursor, cursor);
+    });
+  }
+  async function send(e: Event) {
+    e.preventDefault();
+    if (!text().trim() || sending() || props.busy) return;
+    const sentText = text(),
+      sentMetadata = metadata();
+    let data: unknown;
+    if (metadata().trim()) {
+      try {
+        data = JSON.parse(metadata());
+        if (!data || Array.isArray(data) || typeof data !== "object")
+          throw new Error();
+      } catch {
+        props.onError("Metadata must be a valid JSON object.");
+        return;
+      }
+    }
+    setSending(true);
+    const ok = await props.send({
+      op: "send",
+      channel: props.channelId,
+      text: sentText,
+      thread: props.threadId,
+      metadata: data,
+    });
+    if (ok) {
+      if (text() === sentText) {
+        setText("");
+        setMention(undefined);
+      }
+      if (metadata() === sentMetadata) setMetadata("");
+    }
+    setSending(false);
+  }
+  return (
+    <form class="composer-wrap" onSubmit={send}>
+      <div class="composer">
+        <div class="mention-anchor">
+          <textarea
+            ref={input}
+            aria-haspopup="listbox"
+            aria-autocomplete="list"
+            aria-controls={mention() && options().length ? listId : undefined}
+            aria-activedescendant={
+              mention() && options().length && active() >= 0
+                ? `${listId}-${active()}`
+                : undefined
+            }
+            aria-label={props.threadId ? "Reply in thread" : "Write a message"}
+            placeholder={
+              props.threadId
+                ? "Write a reply…"
+                : `Write in ${props.channelName}…`
+            }
+            value={text()}
+            onInput={(e) => {
+              setText(e.currentTarget.value);
+              updateMention(
+                e.currentTarget.value,
+                e.currentTarget.selectionStart,
+              );
+            }}
+            onBlur={() => setMention(undefined)}
+            onClick={(e) =>
+              updateMention(
+                e.currentTarget.value,
+                e.currentTarget.selectionStart,
+              )
+            }
+            onKeyUp={(e) => {
+              if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
+                updateMention(
+                  e.currentTarget.value,
+                  e.currentTarget.selectionStart,
+                );
+            }}
+            onKeyDown={(e) => {
+              if (e.isComposing) return;
+              if (mention() && e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setMention(undefined);
+                return;
+              }
+              if (mention() && options().length && !e.ctrlKey && !e.metaKey) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const step = e.key === "ArrowDown" ? 1 : -1;
+                  const next =
+                    (active() + step + options().length) % options().length;
+                  setHighlighted(options()[next].handle);
+                  document
+                    .getElementById(`${listId}-${next}`)
+                    ?.scrollIntoView?.({ block: "nearest" });
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  const option = options()[active()];
+                  if (option) choose(option.handle);
+                  else setMention(undefined);
+                  return;
+                }
+              }
+              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <Show when={mention() && options().length > 0}>
+            <div
+              class="mention-list"
+              id={listId}
+              role="listbox"
+              aria-label="Mention suggestions"
+            >
+              <For each={options()}>
+                {(option, index) => (
+                  <button
+                    type="button"
+                    class="mention-option"
+                    role="option"
+                    id={`${listId}-${index()}`}
+                    aria-selected={index() === active()}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => choose(option.handle)}
+                  >
+                    <strong>@{option.handle}</strong>
+                    <span>{option.name}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
+        <Show when={showMetadata()}>
+          <textarea
+            aria-label="JSON metadata"
+            placeholder={
+              'Optional JSON metadata, for example {"source":"test"}'
+            }
+            value={metadata()}
+            onInput={(e) => setMetadata(e.currentTarget.value)}
+          />
+        </Show>
+        <div class="composer-bar">
+          <button
+            type="button"
+            class="composer-tool"
+            aria-label="Insert a mention"
+            title="Insert a mention"
+            onClick={insertMention}
+          >
+            <AtSign size={17} />
+          </button>
+          <button
+            type="button"
+            class="composer-tool"
+            aria-label={
+              showMetadata() ? "Hide JSON metadata" : "Add JSON metadata"
+            }
+            aria-expanded={showMetadata()}
+            title={showMetadata() ? "Hide JSON metadata" : "Add JSON metadata"}
+            onClick={() => setShowMetadata(!showMetadata())}
+          >
+            <Braces size={17} />
+          </button>
+          <span class="hint">Markdown · Ctrl or ⌘ Enter to send</span>
+          <button
+            class="button primary"
+            disabled={!text().trim() || props.busy || sending()}
+            aria-label="Send message"
+          >
+            <Send size={15} /> Send
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}

@@ -1,0 +1,296 @@
+package engine
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/flemzord/hive/internal/api"
+)
+
+func number(v int64) string { return strconv.FormatInt(v, 10) }
+func bound(s string) (int64, error) {
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || v < 0 || number(v) != s {
+		return 0, invalid("invalid numeric cursor or message id")
+	}
+	return v, nil
+}
+func page(n int) (int, error) {
+	if n < 0 || n > 500 {
+		return 0, invalid("limit must be between 1 and 500")
+	}
+	if n == 0 {
+		n = 100
+	}
+	return n, nil
+}
+
+const messageColumns = "m.id,m.conversation,m.author,m.parent,m.body,m.metadata,m.created"
+
+type storedMessage struct {
+	api.Message
+	id, parent, created int64
+	metadata            []byte
+}
+
+func (m *storedMessage) columns() []any {
+	return []any{&m.id, &m.ChannelID, &m.AuthorID, &m.parent, &m.Text, &m.metadata, &m.created}
+}
+func (m storedMessage) value() api.Message {
+	v := m.Message
+	v.ID = number(m.id)
+	if m.parent != 0 {
+		v.Thread = number(m.parent)
+	}
+	v.CreatedAt = time.UnixMilli(m.created).UTC().Format(time.RFC3339Nano)
+	v.Metadata = json.RawMessage(m.metadata)
+	return v
+}
+
+func (c *command) read(ch conversation, r api.Request) ([]api.Message, error) {
+	if !ch.readable(c.actor) {
+		return nil, missing()
+	}
+	n, err := page(r.Limit)
+	if err != nil {
+		return nil, err
+	}
+	q := "SELECT " + messageColumns + " FROM messages m WHERE m.conversation=?"
+	args := []any{ch.v.ID}
+	if r.Thread != "" {
+		v, err := bound(r.Thread)
+		if err != nil || v == 0 {
+			return nil, invalid("invalid thread id")
+		}
+		q += " AND (m.parent=? OR m.id=?)"
+		args = append(args, v, v)
+	}
+	for _, filter := range []struct{ s, sql string }{{r.After, " AND m.id>?"}, {r.Before, " AND m.id<?"}} {
+		if filter.s != "" {
+			id, err := bound(filter.s)
+			if err != nil {
+				return nil, err
+			}
+			q += filter.sql
+			args = append(args, id)
+		}
+	}
+	if r.After != "" {
+		q += " ORDER BY m.id ASC"
+	} else {
+		q += " ORDER BY m.id DESC"
+	}
+	q += " LIMIT ?"
+	args = append(args, n)
+	rows, err := c.rows(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []api.Message
+	for rows.Next() {
+		var m storedMessage
+		if err = rows.Scan(m.columns()...); err != nil {
+			return nil, err
+		}
+		out = append(out, m.value())
+	}
+	if r.After == "" {
+		slices.Reverse(out)
+	}
+	return out, rows.Err()
+}
+func (c *command) mark(ch conversation, r api.Request) error {
+	if !ch.readable(c.actor) {
+		return missing()
+	}
+	id, err := bound(r.Message)
+	if err != nil {
+		return err
+	}
+	var n int
+	if err = c.row("SELECT COUNT(*) FROM messages WHERE id=? AND conversation=?", id, ch.v.ID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return fail("not_found", "message not found")
+	}
+	return c.exec("INSERT INTO cursors(participant,conversation,position) VALUES(?,?,?) ON CONFLICT(participant,conversation) DO UPDATE SET position=MAX(position,excluded.position)", c.actor.id, ch.v.ID, id)
+}
+
+var mentionWord = regexp.MustCompile(`@[A-Za-z0-9][A-Za-z0-9._-]*`)
+
+func mentions(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range mentionWord.FindAllStringIndex(text, -1) {
+		if p[0] > 0 {
+			before, _ := utf8.DecodeLastRuneInString(text[:p[0]])
+			if unicode.IsLetter(before) || unicode.IsDigit(before) || before == '_' || before == '@' {
+				continue
+			}
+		}
+		out[strings.TrimRight(strings.ToLower(text[p[0]+1:p[1]]), ".")] = true
+	}
+	return out
+}
+func (c *command) send(ch conversation, r api.Request) (api.Message, error) {
+	var zero api.Message
+	if !ch.member(c.actor) {
+		return zero, forbidden()
+	}
+	if ch.v.Archived {
+		return zero, conflict("channel archived")
+	}
+	if strings.TrimSpace(r.Text) == "" || len(r.Text) > 65536 || !utf8.ValidString(r.Text) || strings.IndexByte(r.Text, 0) >= 0 {
+		return zero, invalid("message text must contain 1–65536 UTF-8 bytes")
+	}
+	metadata := bytes.TrimSpace(r.Metadata)
+	if len(metadata) > 0 && (len(metadata) > 65536 || metadata[0] != '{' || !utf8.Valid(metadata) || !json.Valid(metadata)) {
+		return zero, invalid("metadata must be a UTF-8 JSON object of at most 65536 bytes")
+	}
+	var parent int64
+	var err error
+	if r.Thread != "" {
+		parent, err = bound(r.Thread)
+		if err != nil {
+			return zero, err
+		}
+		var root int64
+		err = c.row("SELECT parent FROM messages WHERE conversation=? AND id=?", ch.v.ID, parent).Scan(&root)
+		if errors.Is(err, sql.ErrNoRows) {
+			return zero, fail("not_found", "thread root not found")
+		}
+		if err != nil {
+			return zero, err
+		}
+		if root != 0 {
+			return zero, invalid("replies must reference a thread root")
+		}
+	}
+	result, err := c.tx.ExecContext(c.ctx, "INSERT INTO messages(conversation,parent,author,body,metadata,created) VALUES(?,?,?,?,?,?)", ch.v.ID, parent, c.actor.id, r.Text, []byte(metadata), c.now.UnixMilli())
+	if err != nil {
+		return zero, err
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return zero, err
+	}
+	msg := api.Message{ID: number(id), ChannelID: ch.v.ID, AuthorID: c.actor.id, Thread: r.Thread, Text: r.Text, Metadata: metadata, CreatedAt: c.now.Truncate(time.Millisecond).Format(time.RFC3339Nano)}
+	var days int
+	if ch.v.RetentionDays != nil {
+		days = *ch.v.RetentionDays
+	} else if err = c.row("SELECT value FROM settings WHERE key='retention'").Scan(&days); err != nil {
+		return zero, err
+	}
+	if days > 0 {
+		c.schedule(time.UnixMilli(c.now.UnixMilli() + int64(days)*86400000))
+	}
+	if err = c.notify(ch, msg, parent, id); err != nil {
+		return zero, err
+	}
+	return msg, nil
+}
+func (c *command) notify(ch conversation, msg api.Message, parent, id int64) error {
+	involved := map[string]bool{}
+	if parent != 0 {
+		rows, err := c.rows("SELECT DISTINCT author FROM messages WHERE conversation=? AND (id=? OR parent=?)", ch.v.ID, parent, parent)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var author string
+			if err = rows.Scan(&author); err != nil {
+				rows.Close()
+				return err
+			}
+			involved[author] = true
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+	}
+	tagged := mentions(msg.Text)
+	for pid, m := range ch.roster {
+		if pid == c.actor.id || m.level == "none" {
+			continue
+		}
+		p := m.person
+		if p.archived || !ch.member(p) {
+			continue
+		}
+		kind := ""
+		switch {
+		case tagged[p.handle] || tagged["channel"] || (tagged["here"] && c.present(p).Presence == "online"):
+			kind = "mention"
+		case m.level == "mentions":
+			continue
+		case ch.v.Kind == "dm":
+			kind = "dm"
+		case involved[pid]:
+			kind = "reply"
+		case m.level == "all":
+			kind = "message"
+		default:
+			continue
+		}
+		if err := c.exec("INSERT INTO notifications(participant,message,reason) VALUES(?,?,?)", pid, id, kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (c *command) inbox(r api.Request) ([]api.Notification, error) {
+	n, err := page(r.Limit)
+	if err != nil {
+		return nil, err
+	}
+	// Membership removal deletes notifications transactionally. Check live access
+	// here as well; unread counts and events are content just like history.
+	q := `SELECT n.id,n.reason,` + messageColumns + ` FROM notifications n JOIN messages m ON m.id=n.message JOIN members b ON b.participant=n.participant AND b.conversation=m.conversation JOIN conversations ch ON ch.id=m.conversation WHERE n.participant=? AND n.acknowledged=0 AND (ch.kind!='private' OR ?='' OR EXISTS(SELECT 1 FROM members own WHERE own.conversation=ch.id AND own.participant=?))`
+	if r.Mentions {
+		q += " AND n.reason='mention'"
+	}
+	rows, err := c.rows(q+" ORDER BY n.id LIMIT ?", c.actor.id, c.actor.owner, c.actor.owner, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []api.Notification
+	for rows.Next() {
+		var m storedMessage
+		var id int64
+		var kind string
+		dest := append([]any{&id, &kind}, m.columns()...)
+		if err = rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		out = append(out, api.Notification{ID: number(id), Kind: kind, Message: m.value()})
+	}
+	return out, rows.Err()
+}
+func (c *command) ack(r api.Request) error {
+	id, err := bound(r.Notification)
+	if err != nil {
+		return err
+	}
+	res, err := c.tx.ExecContext(c.ctx, "UPDATE notifications SET acknowledged=1 WHERE participant=? AND id=?", c.actor.id, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return fail("not_found", "notification not found")
+	}
+	return err
+}

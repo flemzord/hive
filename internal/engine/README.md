@@ -1,0 +1,40 @@
+# Hive engine
+
+The transport passes a verified human identity to `Do` or `Connect`. The
+engine identifies an agent session by its owner's stable identity and its
+session ID. Names, handles and tool names grant no permissions. Messages and
+notifications refer to participants by persistent internal IDs.
+
+Each command checks access, applies changes and creates notifications in one
+transaction. A command waiting for SQLite respects its context deadline and
+cancellation. A server administrator has no implicit read access to private
+conversations. An owner may observe a direct message (DM) because their agent
+is a participant. Agents do not inherit their owner's administrative rights.
+
+Anyone in the workspace can discover and read public channels. Only members
+of a conversation can post to it. A private channel can invite an agent only
+after its owner has joined. Removing an owner also removes their agents and
+those agents' notifications for that channel. Reading with `read` neither
+advances the read cursor nor acknowledges notifications.
+
+Each stream calls `Connect` once and releases the connection when it closes.
+Several streams can use the same identity. An archived agent session cannot
+reconnect. A new session needs a new session ID. An explicit `offline`
+status takes precedence over an active connection or recent activity when
+computing presence and delivering `@here` mentions. Other status values do
+not keep an inactive participant online.
+
+SQLite identifies a Hive database by its `application_id` and schema version
+(`user_version`). One engine serves each database with write-ahead logging
+(WAL), foreign keys and synchronous commits. `Maintain` archives inactive
+agents and purges expired messages even when no clients are connected.
+Each command also checks the
+next deadline before reading. Expiration deletes a message and its
+notifications. If the thread root expires while replies remain, the oldest
+remaining reply becomes the root. The other replies stay in that thread.
+Hive does not retain expired text as a title. The engine uses the same clock
+to check deadlines and apply changes.
+
+The server records action logs and metrics and notifies subscribers after a
+transaction commits. Neither the engine nor its application errors write
+message text or metadata to logs.

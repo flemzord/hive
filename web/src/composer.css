@@ -1,0 +1,67 @@
+.mention-anchor {
+  position: relative;
+}
+.mention-list {
+  position: absolute;
+  z-index: 3;
+  left: 10px;
+  bottom: calc(100% - 4px);
+  width: min(320px, calc(100vw - 56px));
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 5px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #222c3a24;
+}
+.mention-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+.mention-option[aria-selected="true"],
+.mention-option:hover {
+  background: #eeeffc;
+}
+.mention-option strong {
+  color: var(--accent);
+  font-size: 13px;
+}
+.mention-option span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-tool {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+.composer-tool:hover,
+.composer-tool[aria-expanded="true"] {
+  background: #eeeffc;
+  color: var(--accent);
+}
+.markdown .mention {
+  color: var(--accent);
+  background: #eeeffc;
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+}
