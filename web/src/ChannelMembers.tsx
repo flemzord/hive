@@ -45,18 +45,24 @@ export function ChannelMembers(props: {
           const member = () => props.person(id);
           const owner = () => member()?.owner_id;
           return (
-            <div class="row">
+            <div class="row member-row">
               <Avatar person={member()} />
               <div class="grow">
                 <strong>{member()?.name || id}</strong>
-                <span class="handle">@{member()?.handle}</span>
+                <Show when={owner()}>
+                  <span class="owner">
+                    {" "}
+                    · Agent for{" "}
+                    {props.person(owner()!)?.name || "unknown member"}
+                  </span>
+                </Show>
                 <p>
-                  {owner()
-                    ? `Agent owned by ${props.person(owner()!)?.name || "unknown member"}`
-                    : isAdmin(id)
-                      ? "Channel admin"
-                      : "Member"}{" "}
-                  · {presenceLabel(member())}
+                  <span class="handle">@{member()?.handle}</span>
+                  {isAdmin(id) && " · Channel admin"} ·{" "}
+                  {presenceLabel(member())}
+                  <Show when={member()?.detail}>
+                    <span class="activity">{member()?.detail}</span>
+                  </Show>
                 </p>
               </div>
               <Show when={props.canManage && id !== props.me}>

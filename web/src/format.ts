@@ -1,6 +1,10 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 
+export const modifierKey = /Mac|iPhone|iPad/.test(navigator.platform)
+  ? "⌘"
+  : "Ctrl";
+
 export function safeMarkdown(source: string): string {
   const html = DOMPurify.sanitize(
     marked.parse(source, { async: false, breaks: true }) as string,

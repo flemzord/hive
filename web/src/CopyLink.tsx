@@ -32,8 +32,8 @@ export function CopyLink(props: {
       aria-label={label()}
       onClick={copy}
     >
-      <Show when={copied() === props.hash} fallback={<Link2 size={18} />}>
-        <Check size={18} />
+      <Show when={copied() === props.hash} fallback={<Link2 size={16} />}>
+        <Check size={16} />
       </Show>
     </button>
   );

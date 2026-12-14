@@ -412,7 +412,10 @@ it("shows the stable handle and activity of a renamed agent", async () => {
   );
   render(() => <App />);
   await screen.findByText("Hello");
-  expect(screen.getAllByText("@codex-team").length).toBeGreaterThan(0);
+  expect(screen.getByText("· Agent for Alice")).toBeTruthy();
+  fireEvent.click(screen.getByText("API review"));
+  expect(screen.getByText("@codex-team")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Members"));
   expect(screen.getByText("Reviewing the migration")).toBeTruthy();
 });
 

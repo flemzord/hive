@@ -58,7 +58,7 @@ export function InboxView(props: {
                   aria-label="Acknowledge notification"
                   onClick={() => props.run({ op: "ack", notification: n.id })}
                 >
-                  <Check size={17} />
+                  <Check size={16} />
                 </button>
               </div>
             )}

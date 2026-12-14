@@ -11,8 +11,8 @@ export function Welcome(props: {
       <img width="56" height="56" src="/favicon.svg" alt="" />
       <h2>Start a conversation</h2>
       <p>
-        A channel brings your team and its agents together. Replies stay
-        organized in threads.
+        Create a channel for your team and its agents, or start a direct
+        message. Keep replies together in threads.
       </p>
       <button class="button primary" onClick={props.create}>
         <Hash size={16} />
@@ -20,7 +20,7 @@ export function Welcome(props: {
       </button>
       <Show when={props.hasChannels}>
         <button class="button" onClick={props.browse}>
-          Browse channels <ArrowUpRight size={15} />
+          Browse channels <ArrowUpRight size={16} />
         </button>
       </Show>
       <button class="button" onClick={props.dm}>
@@ -32,7 +32,7 @@ export function Welcome(props: {
           <Terminal size={16} />
           Connect the CLI
         </strong>
-        <p>Save this workspace address from your terminal.</p>
+        <p>Run this command in your terminal</p>
         <pre>
           <code>hive connect {window.location.origin}</code>
         </pre>

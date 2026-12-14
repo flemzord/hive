@@ -9,6 +9,7 @@ import {
   Show,
 } from "solid-js";
 import {
+  ArrowLeft,
   Search,
   Archive,
   Hash,
@@ -36,8 +37,8 @@ import { ChannelSettings } from "./ChannelSettings";
 import { MessageRow } from "./MessageRow";
 import { SettingsView } from "./SettingsView";
 import { QuickSwitcher } from "./QuickSwitcher";
-import { Roster } from "./Roster";
 import { Welcome } from "./Welcome";
+import { modifierKey } from "./format";
 import { Composer } from "./Composer";
 import { InboxView } from "./InboxView";
 import { PeopleView } from "./PeopleView";
@@ -448,16 +449,13 @@ export default function App() {
       <aside class={"sidebar " + (mobile() ? "open" : "")}>
         <div class="workspace">
           <img width="36" height="36" src="/favicon.svg" alt="" />
-          <div>
-            <strong>Hive</strong>
-            <small>Workspace</small>
-          </div>
+          <strong>Hive</strong>
           <button
             class="icon-button mobile-menu side-close"
             aria-label="Close navigation"
             onClick={() => setMobile(false)}
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
         <div class="side-scroll">
@@ -467,14 +465,14 @@ export default function App() {
               setDialog("quick");
             }}
           >
-            <Search size={15} />
-            Quick switcher<kbd>Ctrl K</kbd>
+            <Search size={16} />
+            Quick switcher<kbd>{modifierKey} K</kbd>
           </button>
           <button
             class={"nav-button " + (view() === "inbox" ? "active" : "")}
             onClick={() => navigate("#/inbox")}
           >
-            <Inbox size={17} />
+            <Inbox size={16} />
             <span>Inbox</span>
             <Show when={(state().notifications || []).length}>
               <b>{state().notifications?.length}</b>
@@ -484,7 +482,7 @@ export default function App() {
             class={"nav-button " + (view() === "agents" ? "active" : "")}
             onClick={() => navigate("#/agents")}
           >
-            <Users size={17} />
+            <Users size={16} />
             <span>Agents and members</span>
           </button>
           <div class="side-heading">
@@ -507,7 +505,7 @@ export default function App() {
                 }
                 onClick={() => selectChannel(c.id)}
               >
-                {c.kind === "private" ? <Lock size={15} /> : <Hash size={16} />}
+                {c.kind === "private" ? <Lock size={16} /> : <Hash size={16} />}
                 <span>{label(c)}</span>
                 <Show when={c.unread > 0}>
                   <b>{c.unread}</b>
@@ -535,7 +533,7 @@ export default function App() {
                 }
                 onClick={() => selectChannel(c.id)}
               >
-                <MessageCircle size={15} />
+                <MessageCircle size={16} />
                 <span>{label(c)}</span>
                 <Show when={c.unread > 0}>
                   <b>{c.unread}</b>
@@ -548,7 +546,7 @@ export default function App() {
           class={"nav-button " + (view() === "settings" ? "active" : "")}
           onClick={() => navigate("#/settings")}
         >
-          <Settings size={17} />
+          <Settings size={16} />
           <span>Settings</span>
         </button>
         <div class="side-bottom">
@@ -559,14 +557,14 @@ export default function App() {
           </div>
         </div>
       </aside>
-      <main class="main">
+      <main class="main" classList={{ "thread-open": !!thread() }}>
         <header class="topbar">
           <button
             class="icon-button mobile-menu"
             aria-label="Open navigation"
             onClick={() => setMobile(!mobile())}
           >
-            <Menu size={19} />
+            <Menu size={16} />
           </button>
           <Show
             when={view() === "conversation"}
@@ -583,24 +581,16 @@ export default function App() {
               </div>
             }
           >
-            <Show
-              when={channel()}
-              fallback={
-                <div>
-                  <h1>Welcome to Hive</h1>
-                  <p>Your shared workspace</p>
-                </div>
-              }
-            >
+            <Show when={channel()} fallback={<h1>Conversations</h1>}>
               <span class="channel-symbol">
                 {channel()?.archived ? (
-                  <Archive size={19} />
+                  <Archive size={16} />
                 ) : channel()?.kind === "dm" ? (
-                  <MessageCircle size={19} />
+                  <MessageCircle size={16} />
                 ) : channel()?.kind === "private" ? (
-                  <Lock size={19} />
+                  <Lock size={16} />
                 ) : (
-                  <Hash size={19} />
+                  <Hash size={16} />
                 )}
               </span>
               <div>
@@ -631,7 +621,7 @@ export default function App() {
                 aria-label="Members"
                 onClick={() => setDialog("members")}
               >
-                <Users size={18} />
+                <Users size={16} />
               </button>
               <button
                 class="icon-button"
@@ -639,7 +629,7 @@ export default function App() {
                 aria-label="Channel settings"
                 onClick={() => setDialog("channel-settings")}
               >
-                <Settings size={18} />
+                <Settings size={16} />
               </button>
             </Show>
           </Show>
@@ -688,13 +678,13 @@ export default function App() {
                               when={channel()?.kind === "private"}
                               fallback={
                                 channel()?.kind === "dm" ? (
-                                  <MessageCircle size={21} />
+                                  <MessageCircle size={16} />
                                 ) : (
-                                  <Hash size={22} />
+                                  <Hash size={16} />
                                 )
                               }
                             >
-                              <Lock size={21} />
+                              <Lock size={16} />
                             </Show>
                           </div>
                           <h2>{channelName()}</h2>
@@ -762,11 +752,11 @@ export default function App() {
                           </div>
                         }
                       >
-                        <div class="date-line">Messages</div>
                         <For each={roots()}>
                           {(m) => (
                             <MessageRow
                               message={m}
+                              active={thread()?.id === m.id}
                               canReply={writable()}
                               person={person}
                               replies={replies}
@@ -794,29 +784,31 @@ export default function App() {
                     </Show>
                   </Show>
                 </div>
-                <Show when={channel() && !thread()}>
-                  <Roster
-                    members={members()}
-                    person={person}
-                    manage={() => setDialog("members")}
-                  />
-                </Show>
                 <Show when={thread()}>
                   {(t) => (
                     <aside class="thread">
                       <div class="panel-head">
-                        <strong>Thread</strong>
+                        <div class="thread-title">
+                          <strong>Thread</strong>
+                          <span class="reply-count">
+                            {openReplies().length}
+                            {threadMore() ? "+" : ""}{" "}
+                            {openReplies().length === 1 ? "reply" : "replies"}
+                          </span>
+                          <span class="thread-channel">{channelName()}</span>
+                        </div>
                         <CopyLink
                           hash={channelHash(selected(), t().id)}
                           label="Copy thread link"
                           onError={setError}
                         />
                         <button
-                          class="icon-button"
+                          class="icon-button thread-close"
                           aria-label="Close thread"
                           onClick={() => closeThread()}
                         >
-                          <X size={18} />
+                          <ArrowLeft class="back-icon" size={16} />
+                          <X class="close-icon" size={16} />
                         </button>
                       </div>
                       <div class="history">
@@ -827,10 +819,6 @@ export default function App() {
                           replies={replies}
                           open={() => {}}
                         />
-                        <div class="date-line">
-                          {replies(t().id).length}{" "}
-                          {replies(t().id).length === 1 ? "reply" : "replies"}
-                        </div>
                         <For each={replies(t().id)}>
                           {(m) => (
                             <MessageRow

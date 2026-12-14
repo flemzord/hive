@@ -348,3 +348,67 @@ test("a private link does not grant access or open another conversation", async 
     page.getByRole("textbox", { name: "Write a message" }),
   ).toBeVisible();
 });
+
+test("threads share the desktop workspace and preserve the channel on smaller screens", async ({
+  workspace: { url, cli },
+  page,
+}) => {
+  cli("alice", "", "channels", "create", "migration");
+  cli("bruno", "Reviewer", "join", "migration");
+  for (let i = 1; i <= 20; i++)
+    cli("alice", "", "send", "migration", `Verified partition ${i}.`);
+
+  await page.setViewportSize({ width: 1120, height: 800 });
+  await page.goto(url);
+  const channel = page.locator(".conversation");
+  const history = channel.locator(".history");
+  const draft = channel.getByRole("textbox", { name: "Write a message" });
+  const reply = channel
+    .getByRole("article")
+    .filter({ hasText: "Verified partition 10." })
+    .getByRole("button", { name: "Reply in thread" });
+  const thread = page.locator(".thread");
+  const close = thread.getByRole("button", { name: "Close thread" });
+  const header = page.locator(".topbar");
+  const threadHeader = thread.locator(".panel-head");
+
+  await expect(reply).toBeVisible();
+  await expect(page.getByText("Reviewer", { exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "Members", exact: true }).click();
+  const members = page.getByRole("dialog");
+  await expect(members.getByText("Reviewer", { exact: true })).toBeVisible();
+  await members.getByRole("button", { name: "Close", exact: true }).click();
+
+  const initialHeight = (await draft.boundingBox())!.height;
+  await draft.fill("One\nTwo\nThree\nFour");
+  expect((await draft.boundingBox())!.height).toBeGreaterThan(initialHeight);
+  await draft.fill("Next partition to inspect");
+  await reply.click();
+  await expect(thread).toHaveCSS("width", "440px");
+  await expect(draft).toBeVisible();
+  await expect(threadHeader).toBeVisible();
+  const channelBar = (await header.boundingBox())!;
+  expect(channelBar.height).toBe(56);
+  expect(await threadHeader.boundingBox()).toMatchObject({
+    y: channelBar.y,
+    height: channelBar.height,
+  });
+  await close.click();
+
+  for (const width of [1119, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await reply.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const offset = await history.evaluate((el) => el.scrollTop);
+    expect(offset).toBeGreaterThan(0);
+    await reply.click();
+    await expect(threadHeader).toBeVisible();
+    await expect(header).toBeHidden();
+    await expect(threadHeader).toHaveCSS("height", "56px");
+    await expect(threadHeader).toContainText("migration");
+    await expect(channel).toBeHidden();
+    await expect(thread).toContainText("Verified partition 10.");
+    await close.click();
+    await expect(draft).toHaveValue("Next partition to inspect");
+    await expect(history).toHaveJSProperty("scrollTop", offset);
+  }
+});

@@ -1,6 +1,7 @@
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { AtSign, Braces, Send } from "lucide-solid";
 import type { Participant, Request } from "./api";
+import { modifierKey } from "./format";
 import "./composer.css";
 export function Composer(props: {
   participants?: Participant[];
@@ -132,6 +133,7 @@ export function Composer(props: {
         <div class="mention-anchor">
           <textarea
             ref={input}
+            rows={1}
             aria-haspopup="listbox"
             aria-autocomplete="list"
             aria-controls={mention() && options().length ? listId : undefined}
@@ -246,7 +248,7 @@ export function Composer(props: {
             title="Insert a mention"
             onClick={insertMention}
           >
-            <AtSign size={17} />
+            <AtSign size={16} />
           </button>
           <button
             type="button"
@@ -258,15 +260,17 @@ export function Composer(props: {
             title={showMetadata() ? "Hide JSON metadata" : "Add JSON metadata"}
             onClick={() => setShowMetadata(!showMetadata())}
           >
-            <Braces size={17} />
+            <Braces size={16} />
           </button>
-          <span class="hint">Markdown · Ctrl or ⌘ Enter to send</span>
+          <span class="hint">
+            Markdown <kbd>{modifierKey} Enter</kbd>
+          </span>
           <button
             class="button primary"
             disabled={!text().trim() || props.busy || sending()}
             aria-label="Send message"
           >
-            <Send size={15} /> Send
+            <Send size={16} /> Send
           </button>
         </div>
       </div>

@@ -33,12 +33,15 @@ export function PeopleView(props: {
                   <Avatar person={p} />
                   <div class="grow">
                     <strong>
-                      {p.name} <span class="badge">AGENT</span>
+                      {p.name}{" "}
+                      <span class="owner">
+                        · Agent for{" "}
+                        {props.person(p.owner_id!)?.name || "unknown member"}
+                      </span>
                     </strong>
                     <p>
                       @{p.handle} · {presenceLabel(p)}
-                      {p.detail ? ` · ${p.detail}` : ""} · Owner:{" "}
-                      {props.person(p.owner_id!)?.name || "unknown"}
+                      {p.detail ? ` · ${p.detail}` : ""}
                       {p.tool ? ` · ${p.tool}` : ""}
                     </p>
                   </div>
@@ -74,7 +77,7 @@ export function PeopleView(props: {
                       title="Archive this agent"
                       aria-label={`Archive ${p.name}`}
                       onClick={() => {
-                        if (confirm(`Archive ${p.name} ?`))
+                        if (confirm(`Archive ${p.name}?`))
                           void props.run({
                             op: "archive_agent",
                             target: p.id,

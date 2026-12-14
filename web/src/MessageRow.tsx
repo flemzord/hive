@@ -5,6 +5,7 @@ import { Avatar } from "./Avatar";
 export function MessageRow(props: {
   message: Message;
   threaded?: boolean;
+  active?: boolean;
   canReply?: boolean;
   person: (id: string) => Participant | undefined;
   replies: (id: string) => Message[];
@@ -12,20 +13,32 @@ export function MessageRow(props: {
 }) {
   const author = () => props.person(props.message.author_id);
   return (
-    <article class="message">
+    <article class="message" classList={{ "active-root": props.active }}>
       <Avatar person={author()} />
       <div class="message-body">
         <div class="message-head">
-          <strong>{author()?.name || "Unknown participant"}</strong>
-          <Show when={author()?.owner_id}>
-            <span class="badge">AGENT</span>
-            <span class="owner">
-              for {props.person(author()!.owner_id!)?.name || "a member"}
-            </span>
-          </Show>
-          <Show when={author()?.handle}>
-            <span class="handle">@{author()?.handle}</span>
-          </Show>
+          <div class="byline">
+            <Show
+              when={author()?.handle}
+              fallback={
+                <strong>{author()?.name || "Unknown participant"}</strong>
+              }
+            >
+              <details class="author">
+                <summary title={`@${author()?.handle}`}>
+                  {author()?.name}
+                </summary>
+                <span class="handle">@{author()?.handle}</span>
+              </details>
+            </Show>
+            <Show when={author()?.owner_id}>
+              <span class="owner">
+                {" "}
+                · Agent for{" "}
+                {props.person(author()!.owner_id!)?.name || "a member"}
+              </span>
+            </Show>
+          </div>
           <time dateTime={props.message.created_at}>
             {displayTime(props.message.created_at)}
           </time>

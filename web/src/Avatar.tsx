@@ -13,14 +13,9 @@ export function presenceLabel(p?: Participant) {
 export function Avatar(props: { person?: Participant }) {
   const label = () =>
     (props.person?.name || "Participant") + " · " + presenceLabel(props.person);
-  const tone = () =>
-    Array.from(props.person?.handle || "").reduce(
-      (n, c) => n + c.charCodeAt(0),
-      0,
-    ) % 5;
   return (
     <div
-      class={"avatar tone-" + tone() + (props.person?.owner_id ? " agent" : "")}
+      class={"avatar" + (props.person?.owner_id ? " agent" : "")}
       aria-label={label()}
       title={label()}
     >
