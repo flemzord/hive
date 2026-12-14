@@ -42,54 +42,50 @@ func unmanagedPath(path string) error {
 	return nil
 }
 
-// Only the exact v0.4.0 bundle can be migrated without asking the owner
-// to review local edits. Restore that entry point on a full uninstall.
-const legacySkillSHA = "13012000a64155fb9ce043a3feac4388893f800e352add63080d2e9df4ff3e05"
+// Standalone installs have no integration record. Match each file against
+// known Hive releases before replacing it. Keep old hashes for upgrades
+// that skip versions and for validating backups on uninstall.
+var skillDigests = map[string][]string{
+	"hive/SKILL.md": {
+		"30d79f2bd5162e6b0ed82b854ff53e06519bc4399ce628f1c08bb5f1cc14f193", // v0.1.0
+		"e1d2b5f220b0de7fa063b8b1047ea8f21c791eec3841969fcd5518197df46803", // v0.1.2
+		"e383ee4c33b88b9706b3cc2e7f0862c3962428ecb3c19a130915716c4893b643", // v0.3.0
+		"13012000a64155fb9ce043a3feac4388893f800e352add63080d2e9df4ff3e05", // v0.4.0
+		"97d3f1f7f301b2ab7dcd0100e420087c058f0296aa9986bfd8cd1427e2960fa8", // v0.5.0
+		"5bc3953abce01065a8014806a01d13b2e9359b74c957a79279f4ce515ee0de0d", // 88c2813
+		"cd63b8b73c970944bada7c83208547ff9c0843a9b30778466e9ee90b92a12f68", // v0.6.0
+	},
+	"hive/references/claude.md": {
+		"070f625d7607bec84bb384250308f972d81793023d0b1d0c48257ec263d28907", // v0.5.0
+	},
+	"hive/references/cli.md": {
+		"551182aae1b2c79dc3323d08312563c5df40232e09112781e97864e71b3ba0cc", // v0.5.0
+	},
+	"hive/references/codex.md": {
+		"4308ab4dd937647a9ba6ce9fe83407420e65f4c3a3c22c6d3778fd49cc8c6564", // v0.5.0
+		"2ce02363b02a571e544369ca699d53c02c3b3989e2c1f8429bdd74a287a8b804", // 88c2813
+		"dff99b911c776778b2dae8db12aca370e43ab2cb86aa14507a663f36c322565f", // v0.6.0
+	},
+	"hive/references/pi.md": {
+		"7eb5c137f18cb5d1c4b47f2a6dacfafec6eaec21e61f96af4cab734e6436b2bc", // v0.5.0
+		"5d32eef6055a192cd9c4d474d4dcfb023c1ab1bfea21c45eb93e251e1148af46", // v0.6.0
+	},
+}
+
+func skillBackup(rel string) string {
+	if filepath.ToSlash(rel) == "hive/SKILL.md" {
+		return "original-skill" // Preserve the v0.4.0 migration record.
+	}
+	return "original-skill:" + filepath.ToSlash(rel)
+}
 
 func (s *setup) sharedSkill() {
-	root := filepath.Join(s.home, ".agents", "skills")
-	path := filepath.Join(root, "hive", "SKILL.md")
-	key := "file:" + path
-	const backup = "original-skill"
-	if s.mode == "install" && s.owned[key] == "" {
-		if data, err := os.ReadFile(path); err == nil && fingerprint(data) == legacySkillSHA && unmanagedPath(path) == nil {
-			s.owned[key] = legacySkillSHA
-			s.owned[backup] = string(data)
-		}
-	}
-	if s.mode == "uninstall" && s.owned[backup] != "" {
-		data, err := os.ReadFile(path)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			s.report("Skill", "error", err.Error())
-			return
-		}
-		if fingerprint([]byte(s.owned[backup])) != legacySkillSHA {
-			s.report("Skill", "error", "invalid original skill record")
-			return
-		}
-		if errors.Is(err, os.ErrNotExist) || fingerprint(data) == s.owned[key] {
-			if err := unmanagedPath(path); err != nil {
-				s.report("Skill", "warning", err.Error())
-				return
-			}
-			if s.dry {
-				s.report("Skill", "planned", "restore original skill at "+path)
-			} else {
-				if err := installFile(path, s.owned[backup], true); err != nil {
-					s.report("Skill", "error", err.Error())
-					return
-				}
-				delete(s.owned, backup)
-				delete(s.owned, key)
-				s.report("Skill", "changed", "restored original skill at "+path)
-			}
-		}
-	}
-	s.bundle("Skill", root, skillFiles("hive"))
+	s.bundle("Skill", filepath.Join(s.home, ".agents", "skills"), skillFiles("hive"))
 }
 
 func (s *setup) bundle(label, root string, files map[string]string) bool {
 	var pending []string
+	originals := make(map[string]string)
 	ok := true
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
 		want := files[rel]
@@ -109,10 +105,31 @@ func (s *setup) bundle(label, root string, files map[string]string) bool {
 			continue
 		}
 		if s.mode == "doctor" {
-			s.report(label, "error", "missing or outdated: "+path)
+			detail := "missing or outdated: " + path
+			if s.agent == "shared" {
+				detail += " (run hive install)"
+			}
+			s.report(label, "error", detail)
 			return false
 		}
-		if !missing && fingerprint(data) != hash {
+		digest := fingerprint(data)
+		if s.agent == "shared" {
+			known := skillDigests[filepath.ToSlash(rel)]
+			if original := s.owned[skillBackup(rel)]; s.mode == "uninstall" && original != "" {
+				if !slices.Contains(known, fingerprint([]byte(original))) {
+					s.report(label, "error", "invalid original skill record for "+path)
+					return false
+				}
+				originals[rel] = original
+			}
+			if s.mode == "install" && !missing && slices.Contains(known, digest) {
+				if hash == "" {
+					originals[rel] = string(data)
+				}
+				hash = digest
+			}
+		}
+		if !missing && digest != hash {
 			if s.mode != "uninstall" {
 				detail := "existing file differs, preserved " + path
 				if s.agent == "shared" {
@@ -149,17 +166,33 @@ func (s *setup) bundle(label, root string, files map[string]string) bool {
 		path := filepath.Join(root, rel)
 		key := "file:" + path
 		if s.mode == "uninstall" {
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			var err error
+			if original, restore := originals[rel]; restore {
+				err = installFile(path, original, true)
+				if err == nil {
+					delete(s.owned, skillBackup(rel))
+				}
+			} else {
+				err = os.Remove(path)
+				if errors.Is(err, os.ErrNotExist) {
+					err = nil
+				}
+			}
+			if err != nil {
 				s.save()
 				s.report(label, "error", err.Error())
 				return false
 			}
 			delete(s.owned, key)
 		} else {
-			if err := installFile(path, files[rel], s.owned[key] != ""); err != nil {
+			original, adopting := originals[rel]
+			if err := installFile(path, files[rel], adopting || s.owned[key] != ""); err != nil {
 				s.save()
 				s.report(label, "error", err.Error())
 				return false
+			}
+			if adopting {
+				s.owned[skillBackup(rel)] = original
 			}
 			s.owned[key] = fingerprint([]byte(files[rel]))
 		}

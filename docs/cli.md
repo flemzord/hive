@@ -144,10 +144,12 @@ edited files. Hive records paths and fingerprints in
 removal. Use the same user and configuration directories on each run.
 Manage symlinked Nix settings in their original configuration.
 
-Hive upgrades the unchanged v0.4.0 skill and stores its original text for
-restoration on a full uninstall. For other unmanaged versions, review
-local edits before using `hive skill install --force` to refresh it.
-The standalone installer remains available for manual setups.
+After upgrading the CLI, run `hive install` and restart the affected agents.
+Hive updates the shared skill and its guides, including unmodified copies
+from earlier releases installed with `hive skill install`. A full uninstall
+restores the original files that Hive upgraded from a standalone install.
+Use `hive install --dry-run` to preview changes and `hive doctor` to verify
+the result. Hive preserves local edits and externally managed files.
 
 ## Bundled skill
 
