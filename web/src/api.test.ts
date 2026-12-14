@@ -23,4 +23,25 @@ describe("API contract", () => {
     );
     await expect(action({ op: "state" })).rejects.toThrow("Access denied");
   });
+
+  it("hides retired conversations and their notifications from older servers", async () => {
+    const channels = ["public", "private", "dm"].map((kind) => ({
+      id: kind,
+      name: kind,
+      kind,
+      unread: 1,
+    }));
+    const notifications = channels.map((channel) => ({
+      id: channel.id,
+      kind: "mention",
+      message: { channel_id: channel.id },
+    }));
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ channels, notifications }),
+    );
+
+    const state = await action({ op: "state" });
+    expect(state.channels).toEqual(channels.slice(0, 2));
+    expect(state.notifications).toEqual(notifications.slice(0, 2));
+  });
 });

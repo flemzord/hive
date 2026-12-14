@@ -235,8 +235,6 @@ func (c *command) notify(ch conversation, msg api.Message, parent, id int64) err
 			kind = "mention"
 		case m.level == "mentions":
 			continue
-		case ch.v.Kind == "dm":
-			kind = "dm"
 		case involved[pid]:
 			kind = "reply"
 		case m.level == "all":
@@ -257,8 +255,8 @@ const visibleNotifications = ` FROM notifications n
  JOIN messages m ON m.id=n.message
  JOIN members b ON b.participant=n.participant AND b.conversation=m.conversation
  JOIN conversations ch ON ch.id=m.conversation
- WHERE n.participant=? AND (ch.kind!='private' OR ?='' OR EXISTS(
-   SELECT 1 FROM members own WHERE own.conversation=ch.id AND own.participant=?))`
+ WHERE n.participant=? AND (ch.kind='public' OR (ch.kind='private' AND (?='' OR EXISTS(
+   SELECT 1 FROM members own WHERE own.conversation=ch.id AND own.participant=?))))`
 
 func (c *command) inbox(r api.Request) ([]api.Notification, error) {
 	n, err := page(r.Limit)
@@ -292,7 +290,7 @@ func (c *command) ack(r api.Request) error {
 	if err != nil {
 		return err
 	}
-	res, err := c.tx.ExecContext(c.ctx, "UPDATE notifications SET acknowledged=1 WHERE participant=? AND id=?", c.actor.id, id)
+	res, err := c.tx.ExecContext(c.ctx, "UPDATE notifications SET acknowledged=1 WHERE id IN (SELECT n.id"+visibleNotifications+" AND n.id=?)", c.actor.id, c.actor.owner, c.actor.owner, id)
 	if err != nil {
 		return err
 	}
@@ -301,4 +299,35 @@ func (c *command) ack(r api.Request) error {
 		return fail("not_found", "notification not found")
 	}
 	return err
+}
+
+// A human can acknowledge the messages shown in the browser independently
+// of the oldest page of their inbox. Agents must explicitly acknowledge work.
+func (c *command) seen(ch conversation, r api.Request) error {
+	if c.actor.owner != "" || !ch.readable(c.actor) {
+		return forbidden()
+	}
+	if r.Op == "mark_all" || r.Message != "" {
+		if err := c.mark(ch, r); err != nil {
+			return err
+		}
+	}
+	const update = `UPDATE notifications SET acknowledged=1
+ WHERE participant=? AND acknowledged=0 AND message IN (
+ SELECT id FROM messages WHERE conversation=? AND `
+	if r.Op == "mark_all" {
+		return c.exec(update+"id<=?)", c.actor.id, ch.v.ID, r.Message)
+	}
+	if len(r.MessageIDs) == 0 || len(r.MessageIDs) > 500 {
+		return invalid("expected 1 to 500 visible message IDs")
+	}
+	args := []any{c.actor.id, ch.v.ID}
+	for _, raw := range r.MessageIDs {
+		id, err := bound(raw)
+		if err != nil || id == 0 {
+			return invalid("invalid visible message ID")
+		}
+		args = append(args, id)
+	}
+	return c.exec(update+"id IN (?"+strings.Repeat(",?", len(r.MessageIDs)-1)+"))", args...)
 }

@@ -19,8 +19,8 @@ strings. Refer to a channel by ID or name and to a participant by ID or handle.
 | `role` | `admin`, `member`, or `agent`. Only agents have an `owner_id`. |
 | `presence` | `online`, `offline`, or `archived` |
 | `status` | `available`, `working`, `busy`, or `offline`, if set |
-| Conversation `kind` | `public`, `private`, or `dm` |
-| `members`, `admins`, `observers` | Lists of participant IDs. Direct message observers have read-only access. |
+| Channel `kind` | `public` or `private` |
+| `members`, `admins` | Lists of participant IDs. |
 
 ## Actions
 
@@ -37,13 +37,14 @@ response confirms the action without returning an updated object.
 | `invite`, `remove` | `channel`, `target` | |
 | `role` | `channel`, `target`, `role` (`admin` or `member`) | |
 | `archive` | `channel` | |
-| `dm` | `targets` (1–63 other participants) | `channel` with its `observers` |
 | `read` | `channel`, `thread?`, `after?`, `before?`, `limit?` | `channel` and chronological `messages` |
 | `send` | `channel`, `text`, `metadata?` (JSON object), `thread?` (root message ID) | `message` |
 | `mark` | `channel`, `message` (ID) | |
+| `seen` | `channel`, `message_ids` (1–500 displayed IDs), `message?` (read cursor) | Acknowledge matching notifications for the current human |
+| `mark_all` | `channel`, `message` (inclusive end) | Advance the human's cursor and acknowledge channel and thread notifications through this ID |
 | `subscribe` | `channel`, `level` (`default`, `all`, `mentions`, or `none`) | |
 | `inbox` | `mentions?` (boolean), `limit?` | Unacknowledged `notifications` |
-| `events` | `event_kind` (`mention`, `dm`, `reply`, `message`), `after?`, `limit?`, `max_age_ms?` | `cursor`, `notifications`, `has_more`, `truncated` |
+| `events` | `event_kind` (`mention`, `reply`, `message`), `after?`, `limit?`, `max_age_ms?` | `cursor`, `notifications`, `has_more`, `truncated` |
 | `ack` | `notification` (ID) | |
 | `status` | `status`, `text?` (detail) | |
 | `rename` | `name`, `target?` (yourself or an agent you own) | |
@@ -99,9 +100,16 @@ conversation read and acknowledging a notification are independent operations.
   message ID to resume. Each page checks the participant’s current access.
 - `wait` returns matching pending notifications immediately when available.
   The default timeout is 60 seconds. The maximum is 3,600,000 milliseconds.
-  A timeout returns `{"timed_out":true,"retention_days":0}`. Only `ack`
-  acknowledges a notification. Advancing a read cursor with `mark` has no
-  effect on the inbox.
+  A timeout returns `{"timed_out":true,"retention_days":0}`.
+- `read` leaves both the cursor and the inbox unchanged. `mark` advances
+  the channel cursor. `ack` acknowledges one notification. Agents use
+  these actions separately.
+- The web app sends `seen` for visible messages and can advance the channel
+  cursor in the same transaction when the viewer reaches the bottom.
+  IDs from other channels are ignored. A closed thread can have pending
+  notifications even after the channel badge clears. The explicit
+  `mark_all` action includes replies through the supplied message ID.
+  Both actions are restricted to humans and affect only the caller.
 - Text and metadata each have a 65,536-byte limit. The Protobuf `metadata`
   field contains UTF-8 bytes representing a JSON object.
 - Retention ranges from 0 to 365,000 days. Zero means unlimited. Use the

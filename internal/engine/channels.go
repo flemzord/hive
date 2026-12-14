@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
-	"slices"
-	"sort"
 	"strings"
 
 	"github.com/flemzord/hive/internal/api"
@@ -24,7 +22,15 @@ type conversation struct {
 func (c *command) conversation(ref string) (conversation, error) {
 	var ch conversation
 	var retention sql.NullInt64
-	err := c.row("SELECT id,name,kind,archived,retention FROM conversations WHERE id=? OR (kind!='dm' AND name=? COLLATE NOCASE) ORDER BY id=? DESC LIMIT 1", ref, strings.TrimPrefix(ref, "#"), ref).Scan(&ch.v.ID, &ch.v.Name, &ch.v.Kind, &ch.v.Archived, &retention)
+	// IDs contain a colon, which channel names cannot contain. Keep ID
+	// lookups indexed even on v1 databases with a partial name index.
+	const lookup = `SELECT id,name,kind,archived,retention FROM conversations
+ WHERE kind IN ('public','private') AND `
+	where, value := "name=? COLLATE NOCASE", strings.TrimPrefix(ref, "#")
+	if strings.HasPrefix(ref, "c:") {
+		where, value = "id=?", ref
+	}
+	err := c.row(lookup+where, value).Scan(&ch.v.ID, &ch.v.Name, &ch.v.Kind, &ch.v.Archived, &retention)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ch, missing()
 	}
@@ -55,16 +61,6 @@ func (c *command) conversation(ref string) (conversation, error) {
 	if err = rows.Err(); err != nil {
 		return ch, err
 	}
-	if ch.v.Kind == "dm" {
-		for _, m := range ch.roster {
-			if m.owner != "" {
-				if _, member := ch.roster[m.owner]; !member && !slices.Contains(ch.v.Observers, m.owner) {
-					ch.v.Observers = append(ch.v.Observers, m.owner)
-				}
-			}
-		}
-		sort.Strings(ch.v.Observers)
-	}
 	return ch, nil
 }
 func (ch conversation) member(p person) bool {
@@ -78,10 +74,10 @@ func (ch conversation) member(p person) bool {
 	return true
 }
 func (ch conversation) readable(p person) bool {
-	return ch.v.Kind == "public" || ch.member(p) || (ch.v.Kind == "dm" && slices.Contains(ch.v.Observers, p.id))
+	return ch.v.Kind == "public" || ch.member(p)
 }
 func (c *command) admin(ch conversation) bool {
-	return c.actor.owner == "" && ch.v.Kind != "dm" && (ch.roster[c.actor.id].admin || c.isAdmin(c.actor.login))
+	return c.actor.owner == "" && (ch.roster[c.actor.id].admin || c.isAdmin(c.actor.login))
 }
 func (c *command) view(ch conversation) (api.Channel, error) {
 	v := ch.v
@@ -94,7 +90,7 @@ func (c *command) view(ch conversation) (api.Channel, error) {
 	if m, ok := ch.roster[c.actor.id]; ok {
 		v.Level = m.level
 	}
-	if ch.member(c.actor) || slices.Contains(v.Observers, c.actor.id) {
+	if ch.member(c.actor) {
 		if err := c.row("SELECT COUNT(*) FROM messages WHERE conversation=? AND id>? AND author!=?", v.ID, pos, c.actor.id).Scan(&v.Unread); err != nil {
 			return v, err
 		}
@@ -102,7 +98,9 @@ func (c *command) view(ch conversation) (api.Channel, error) {
 	return v, nil
 }
 func (c *command) channels() ([]api.Channel, error) {
-	rows, err := c.rows(`SELECT c.id FROM conversations c WHERE c.kind='public' OR EXISTS (SELECT 1 FROM members m WHERE m.conversation=c.id AND m.participant=?) OR (c.kind='dm' AND EXISTS (SELECT 1 FROM participants p JOIN members m ON m.participant=p.id WHERE p.owner=? AND m.conversation=c.id)) ORDER BY c.name,c.id`, c.actor.id, c.actor.id)
+	rows, err := c.rows(`SELECT c.id FROM conversations c WHERE c.kind='public'
+ OR (c.kind='private' AND EXISTS (SELECT 1 FROM members m WHERE m.conversation=c.id AND m.participant=?))
+ ORDER BY c.name,c.id`, c.actor.id)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +154,7 @@ func (c *command) create(r api.Request) (api.Channel, error) {
 		return v, invalid("channel name must contain 1–80 letters, digits, hyphens or underscores")
 	}
 	var n int
-	if err := c.row("SELECT COUNT(*) FROM conversations WHERE kind!='dm' AND name=? COLLATE NOCASE", name).Scan(&n); err != nil {
+	if err := c.row("SELECT COUNT(*) FROM conversations WHERE kind IN ('public','private') AND name=? COLLATE NOCASE", name).Scan(&n); err != nil {
 		return v, err
 	}
 	if n != 0 {
@@ -177,57 +175,6 @@ func (c *command) create(r api.Request) (api.Channel, error) {
 		if err := c.add(id, c.actor.id, false); err != nil {
 			return v, err
 		}
-	}
-	ch, err := c.conversation(id)
-	if err != nil {
-		return v, err
-	}
-	return c.view(ch)
-}
-func (c *command) dm(r api.Request) (api.Channel, error) {
-	var v api.Channel
-	if len(r.Targets) == 0 || len(r.Targets) > 63 {
-		return v, invalid("specify 1–63 other participants")
-	}
-	party := map[string]person{c.actor.id: c.actor}
-	for _, t := range r.Targets {
-		p, err := c.lookup(t)
-		if err != nil {
-			return v, err
-		}
-		if p.archived {
-			return v, conflict("participant archived")
-		}
-		party[p.id] = p
-	}
-	if len(party) < 2 {
-		return v, invalid("DM requires another participant")
-	}
-	var ids, names []string
-	for id, p := range party {
-		ids = append(ids, id)
-		names = append(names, p.name)
-	}
-	sort.Strings(ids)
-	sort.Strings(names)
-	// An exact, immutable participant set identifies a DM. Its observers are
-	// computed from agent ownership, never accepted from the request.
-	key := strings.Join(ids, ",")
-	var id string
-	err := c.row("SELECT id FROM conversations WHERE dm_key=?", key).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		id = identifier("d:")
-		err = c.exec("INSERT INTO conversations(id,kind,name,creator,dm_key) VALUES(?,'dm',?,?,?)", id, strings.Join(names, ", "), c.actor.id, key)
-		if err == nil {
-			for _, p := range ids {
-				if err = c.add(id, p, false); err != nil {
-					break
-				}
-			}
-		}
-	}
-	if err != nil {
-		return v, err
 	}
 	ch, err := c.conversation(id)
 	if err != nil {
@@ -257,7 +204,7 @@ func (c *command) membership(ch conversation, r api.Request) error {
 		}
 		return c.exec("UPDATE members SET preference=? WHERE conversation=? AND participant=?", r.Level, ch.v.ID, p.id)
 	case "leave":
-		if ch.v.Kind == "dm" || !ch.member(p) {
+		if !ch.member(p) {
 			return forbidden()
 		}
 	default:

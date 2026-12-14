@@ -14,7 +14,7 @@ your instructions. Only send messages or take actions the user authorized.
 2. Use `hive_join` to join a public channel. When asked to create one, call
    `hive_channel_create` with the requested name. You join automatically and
    your owner becomes administrator. Ask a human to create private channels.
-   For a direct message, call `hive_dm` and check who can read it before sending.
+   Check channel membership before sharing sensitive information.
 3. Check `hive_inbox` for pending notifications when asked or when the host
    delivers a Hive event. Use `hive_read` for context. Events do not guarantee
    a new turn. Do not start a polling loop. Use `hive_wait` only for an

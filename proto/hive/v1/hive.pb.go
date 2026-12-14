@@ -247,7 +247,6 @@ type Request struct {
 	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	Private       bool                   `protobuf:"varint,4,opt,name=private,proto3" json:"private,omitempty"`
 	Target        string                 `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
-	Targets       []string               `protobuf:"bytes,6,rep,name=targets,proto3" json:"targets,omitempty"`
 	Role          string                 `protobuf:"bytes,7,opt,name=role,proto3" json:"role,omitempty"`
 	Text          string                 `protobuf:"bytes,8,opt,name=text,proto3" json:"text,omitempty"`
 	Metadata      []byte                 `protobuf:"bytes,9,opt,name=metadata,proto3" json:"metadata,omitempty"` // UTF-8 encoded JSON object. Preserve number precision.
@@ -264,6 +263,7 @@ type Request struct {
 	Mentions      bool                   `protobuf:"varint,20,opt,name=mentions,proto3" json:"mentions,omitempty"`
 	EventKind     string                 `protobuf:"bytes,21,opt,name=event_kind,json=eventKind,proto3" json:"event_kind,omitempty"`
 	MaxAgeMs      *int64                 `protobuf:"varint,22,opt,name=max_age_ms,json=maxAgeMs,proto3,oneof" json:"max_age_ms,omitempty"`
+	MessageIds    []string               `protobuf:"bytes,23,rep,name=message_ids,json=messageIds,proto3" json:"message_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -331,13 +331,6 @@ func (x *Request) GetTarget() string {
 		return x.Target
 	}
 	return ""
-}
-
-func (x *Request) GetTargets() []string {
-	if x != nil {
-		return x.Targets
-	}
-	return nil
 }
 
 func (x *Request) GetRole() string {
@@ -450,6 +443,13 @@ func (x *Request) GetMaxAgeMs() int64 {
 		return *x.MaxAgeMs
 	}
 	return 0
+}
+
+func (x *Request) GetMessageIds() []string {
+	if x != nil {
+		return x.MessageIds
+	}
+	return nil
 }
 
 type Result struct {
@@ -707,7 +707,6 @@ type Channel struct {
 	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	Members       []string               `protobuf:"bytes,4,rep,name=members,proto3" json:"members,omitempty"`
 	Admins        []string               `protobuf:"bytes,5,rep,name=admins,proto3" json:"admins,omitempty"`
-	Observers     []string               `protobuf:"bytes,6,rep,name=observers,proto3" json:"observers,omitempty"`
 	Archived      bool                   `protobuf:"varint,7,opt,name=archived,proto3" json:"archived,omitempty"`
 	Level         string                 `protobuf:"bytes,8,opt,name=level,proto3" json:"level,omitempty"`
 	RetentionDays *int64                 `protobuf:"varint,9,opt,name=retention_days,json=retentionDays,proto3,oneof" json:"retention_days,omitempty"`
@@ -778,13 +777,6 @@ func (x *Channel) GetMembers() []string {
 func (x *Channel) GetAdmins() []string {
 	if x != nil {
 		return x.Admins
-	}
-	return nil
-}
-
-func (x *Channel) GetObservers() []string {
-	if x != nil {
-		return x.Observers
 	}
 	return nil
 }
@@ -1047,14 +1039,13 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04tool\x18\x02 \x01(\tR\x04tool\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\"\xea\x04\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"\x80\x05\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02op\x18\x01 \x01(\tR\x02op\x12\x18\n" +
 	"\achannel\x18\x02 \x01(\tR\achannel\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
 	"\aprivate\x18\x04 \x01(\bR\aprivate\x12\x16\n" +
-	"\x06target\x18\x05 \x01(\tR\x06target\x12\x18\n" +
-	"\atargets\x18\x06 \x03(\tR\atargets\x12\x12\n" +
+	"\x06target\x18\x05 \x01(\tR\x06target\x12\x12\n" +
 	"\x04role\x18\a \x01(\tR\x04role\x12\x12\n" +
 	"\x04text\x18\b \x01(\tR\x04text\x12\x1a\n" +
 	"\bmetadata\x18\t \x01(\fR\bmetadata\x12\x16\n" +
@@ -1074,9 +1065,11 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\n" +
 	"event_kind\x18\x15 \x01(\tR\teventKind\x12!\n" +
 	"\n" +
-	"max_age_ms\x18\x16 \x01(\x03H\x01R\bmaxAgeMs\x88\x01\x01B\x11\n" +
+	"max_age_ms\x18\x16 \x01(\x03H\x01R\bmaxAgeMs\x88\x01\x01\x12\x1f\n" +
+	"\vmessage_ids\x18\x17 \x03(\tR\n" +
+	"messageIdsB\x11\n" +
 	"\x0f_retention_daysB\r\n" +
-	"\v_max_age_ms\"\xee\x03\n" +
+	"\v_max_age_msJ\x04\b\x06\x10\aR\atargets\"\xee\x03\n" +
 	"\x06Result\x12$\n" +
 	"\x02me\x18\x01 \x01(\v2\x14.hive.v1.ParticipantR\x02me\x128\n" +
 	"\fparticipants\x18\x02 \x03(\v2\x14.hive.v1.ParticipantR\fparticipants\x12,\n" +
@@ -1102,14 +1095,13 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\x06status\x18\b \x01(\tR\x06status\x12\x16\n" +
 	"\x06detail\x18\t \x01(\tR\x06detail\x12\x1b\n" +
 	"\tlast_seen\x18\n" +
-	" \x01(\tR\blastSeen\"\xb9\x02\n" +
+	" \x01(\tR\blastSeen\"\xac\x02\n" +
 	"\aChannel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x18\n" +
 	"\amembers\x18\x04 \x03(\tR\amembers\x12\x16\n" +
-	"\x06admins\x18\x05 \x03(\tR\x06admins\x12\x1c\n" +
-	"\tobservers\x18\x06 \x03(\tR\tobservers\x12\x1a\n" +
+	"\x06admins\x18\x05 \x03(\tR\x06admins\x12\x1a\n" +
 	"\barchived\x18\a \x01(\bR\barchived\x12\x14\n" +
 	"\x05level\x18\b \x01(\tR\x05level\x12*\n" +
 	"\x0eretention_days\x18\t \x01(\x03H\x00R\rretentionDays\x88\x01\x01\x12\x1d\n" +
@@ -1117,7 +1109,7 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"read_until\x18\n" +
 	" \x01(\tR\treadUntil\x12\x16\n" +
 	"\x06unread\x18\v \x01(\x03R\x06unreadB\x11\n" +
-	"\x0f_retention_days\"\xbc\x01\n" +
+	"\x0f_retention_daysJ\x04\b\x06\x10\aR\tobservers\"\xbc\x01\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +

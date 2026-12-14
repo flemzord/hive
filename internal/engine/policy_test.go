@@ -169,3 +169,39 @@ func TestMetadataMustBeUTF8BeforeFanout(t *testing.T) {
 		t.Fatal("invalid metadata reached history or inbox")
 	}
 }
+
+func TestHumanReadSyncScopesAndBacklog(t *testing.T) {
+	f := fixture(t)
+	alice, bob, agent := f.human("alice"), f.human("bob"), f.agent("alice", "review")
+	team, other := alice.channel("team", false), alice.channel("other", false)
+	bob.join(team)
+	bob.join(other)
+	agent.join(team)
+	var unrelated string
+	for i := 0; i < 101; i++ {
+		unrelated = bob.post(other, "", "@alice backlog")
+	}
+	first := bob.post(team, "", "@alice @review root")
+	reply := bob.post(team, first, "@alice reply")
+	next := bob.post(team, "", "@alice new")
+	seen := api.Request{Op: "seen", Channel: team, Message: first, MessageIDs: []string{first, unrelated}}
+	agent.deny(seen)
+	alice.do(seen)
+	alice.do(seen)
+	pending := func() []api.Notification { return alice.do(api.Request{Op: "inbox", Limit: 500}).Notifications }
+	if p := pending(); len(p) != 103 || p[100].Message.ID != unrelated || p[101].Message.ID != reply {
+		t.Fatal("visible messages must be scoped to the current channel")
+	}
+	all := api.Request{Op: "mark_all", Channel: team, Message: reply}
+	agent.deny(all)
+	alice.do(all)
+	if p := pending(); len(p) != 102 || p[101].Message.ID != next || agent.pending() != 1 {
+		t.Fatal("acknowledged another channel, newer message or agent")
+	}
+	alice.deny(api.Request{Op: "mark_all", Channel: team, Message: unrelated})
+	alice.deny(api.Request{Op: "seen", Channel: team, Message: next, MessageIDs: []string{"invalid"}})
+	alice.deny(api.Request{Op: "seen", Channel: team, MessageIDs: make([]string, 501)})
+	if ch := alice.do(api.Request{Op: "read", Channel: team}).Channel; ch.ReadUntil != reply || ch.Unread != 1 {
+		t.Fatal(ch)
+	}
+}

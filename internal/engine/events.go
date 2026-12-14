@@ -11,7 +11,7 @@ import (
 // channel read positions. Only the client stores a subscription's cursor.
 func (c *command) events(r api.Request) (out api.Result, err error) {
 	switch r.EventKind {
-	case "mention", "dm", "reply", "message":
+	case "mention", "reply", "message":
 	default:
 		return out, invalid("invalid event kind")
 	}
@@ -43,9 +43,9 @@ func (c *command) events(r api.Request) (out api.Result, err error) {
 	// to other participants must not change this cursor.
 	var latest, deleted int64
 	err = c.row(`SELECT
- COALESCE((SELECT MAX(id) FROM notifications WHERE participant=?1 AND reason=?2),0),
- COALESCE((SELECT last_deleted FROM event_gaps WHERE participant=?1 AND reason=?2),0)`,
-		c.actor.id, r.EventKind).Scan(&latest, &deleted)
+ COALESCE((SELECT MAX(n.id)`+visibleNotifications+` AND n.reason=?),0),
+ COALESCE((SELECT last_deleted FROM event_gaps WHERE participant=?1 AND reason=?4),0)`,
+		c.actor.id, c.actor.owner, c.actor.owner, r.EventKind).Scan(&latest, &deleted)
 	if err != nil {
 		return out, err
 	}

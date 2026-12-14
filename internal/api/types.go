@@ -25,12 +25,12 @@ type Request struct {
 	Name          string          `json:"name,omitempty"`
 	Private       bool            `json:"private,omitempty"`
 	Target        string          `json:"target,omitempty"`
-	Targets       []string        `json:"targets,omitempty"`
 	Role          string          `json:"role,omitempty"`
 	Text          string          `json:"text,omitempty"`
 	Metadata      json.RawMessage `json:"metadata,omitempty"`
 	Thread        string          `json:"thread,omitempty"`
 	Message       string          `json:"message,omitempty"`
+	MessageIDs    []string        `json:"message_ids,omitempty"`
 	Notification  string          `json:"notification,omitempty"`
 	Level         string          `json:"level,omitempty"`
 	Status        string          `json:"status,omitempty"`
@@ -76,7 +76,6 @@ type Channel struct {
 	Kind          string   `json:"kind"`
 	Members       []string `json:"members,omitempty"`
 	Admins        []string `json:"admins,omitempty"`
-	Observers     []string `json:"observers,omitempty"`
 	Archived      bool     `json:"archived,omitempty"`
 	Level         string   `json:"level,omitempty"`
 	RetentionDays *int     `json:"retention_days,omitempty"`

@@ -16,22 +16,15 @@ import {
   Inbox,
   Lock,
   Menu,
-  MessageCircle,
   Plus,
   Settings,
   Users,
   X,
 } from "lucide-solid";
-import {
-  action,
-  type Channel,
-  type Message,
-  type Result,
-  type Request,
-} from "./api";
+import { action, type Message, type Result, type Request } from "./api";
 import { createStore, reconcile } from "solid-js/store";
 import { Avatar } from "./Avatar";
-import { NewChannel, NewDirectMessage } from "./NewConversation";
+import { NewChannel } from "./NewChannel";
 import { ChannelMembers } from "./ChannelMembers";
 import { ChannelSettings } from "./ChannelSettings";
 import { MessageRow } from "./MessageRow";
@@ -40,14 +33,14 @@ import { QuickSwitcher } from "./QuickSwitcher";
 import { Welcome } from "./Welcome";
 import { modifierKey } from "./format";
 import { Composer } from "./Composer";
+import { createReadSync } from "./readSync";
 import { InboxView } from "./InboxView";
 import { PeopleView } from "./PeopleView";
 
 import { channelHash, parseHash, type Destination } from "./navigation";
 import { CopyLink } from "./CopyLink";
 
-type Dialog =
-  "channel" | "dm" | "members" | "channel-settings" | "quick" | null;
+type Dialog = "channel" | "members" | "channel-settings" | "quick" | null;
 export default function App() {
   const [state, setState] = createSignal<Result>({});
   const [selected, setSelected] = createSignal("");
@@ -65,6 +58,7 @@ export default function App() {
   const [mobile, setMobile] = createSignal(false);
   const [connected, setConnected] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
+  let threadPanel: HTMLDivElement | undefined;
   let historyPanel: HTMLDivElement | undefined;
   let initialized = false;
   let readGeneration = 0;
@@ -83,17 +77,9 @@ export default function App() {
   const writable = () =>
     !channel()?.archived &&
     (channel()?.members || []).includes(state().me?.id || "");
-  const label = (c: Channel) =>
-    c.kind === "dm"
-      ? (c.members || [])
-          .filter((id) => id !== state().me?.id)
-          .map((id) => person(id)?.name || id)
-          .join(", ") || "Direct message"
-      : c.name;
   const canManage = () =>
     !!channel() &&
     !channel()?.archived &&
-    channel()?.kind !== "dm" &&
     (state().me?.role === "admin" ||
       (channel()?.admins || []).includes(state().me?.id || ""));
   async function refresh() {
@@ -428,12 +414,34 @@ export default function App() {
   );
   const replies = (id: string) =>
     thread()?.id === id ? openReplies() : repliesByRoot().get(id) || [];
-  const channelName = () => (channel() ? label(channel()!) : "Conversations");
+  const scheduleRead = createReadSync(
+    () => {
+      const activeChannel = channel();
+      if (view() !== "conversation" || dialog() || mobile() || !activeChannel)
+        return;
+      return {
+        channel: activeChannel,
+        notifications: state().notifications,
+        latest: messages.at(-1),
+        channelPanel: historyPanel,
+        threadPanel: thread() ? threadPanel : undefined,
+      };
+    },
+    refresh,
+    setError,
+  );
+  createEffect(
+    on(
+      [state, selected, dialog, mobile, roots, thread, openReplies],
+      scheduleRead,
+    ),
+  );
+  const channelName = () => channel()?.name ?? "Conversations";
   function closeDialog() {
     setDialog(null);
     setError("");
   }
-  async function createConversation(request: Request) {
+  async function createChannel(request: Request) {
     await run(request, (result) => {
       if (result.channel) {
         const created = result.channel;
@@ -494,7 +502,7 @@ export default function App() {
               <Plus size={16} />
             </button>
           </div>
-          <For each={channels().filter((c) => c.kind !== "dm" && !c.archived)}>
+          <For each={channels().filter((c) => !c.archived)}>
             {(c) => (
               <button
                 class={
@@ -506,35 +514,7 @@ export default function App() {
                 onClick={() => selectChannel(c.id)}
               >
                 {c.kind === "private" ? <Lock size={16} /> : <Hash size={16} />}
-                <span>{label(c)}</span>
-                <Show when={c.unread > 0}>
-                  <b>{c.unread}</b>
-                </Show>
-              </button>
-            )}
-          </For>
-          <div class="side-heading">
-            Direct messages{" "}
-            <button
-              aria-label="New direct message"
-              onClick={() => setDialog("dm")}
-            >
-              <Plus size={16} />
-            </button>
-          </div>
-          <For each={channels().filter((c) => c.kind === "dm" && !c.archived)}>
-            {(c) => (
-              <button
-                class={
-                  "channel-button " +
-                  (view() === "conversation" && selected() === c.id
-                    ? "active"
-                    : "")
-                }
-                onClick={() => selectChannel(c.id)}
-              >
-                <MessageCircle size={16} />
-                <span>{label(c)}</span>
+                <span>{c.name}</span>
                 <Show when={c.unread > 0}>
                   <b>{c.unread}</b>
                 </Show>
@@ -585,8 +565,6 @@ export default function App() {
               <span class="channel-symbol">
                 {channel()?.archived ? (
                   <Archive size={16} />
-                ) : channel()?.kind === "dm" ? (
-                  <MessageCircle size={16} />
                 ) : channel()?.kind === "private" ? (
                   <Lock size={16} />
                 ) : (
@@ -596,11 +574,9 @@ export default function App() {
               <div>
                 <h1>{channelName()}</h1>
                 <p>
-                  {channel()?.kind === "dm"
-                    ? "Direct message"
-                    : channel()?.kind === "private"
-                      ? "Private channel"
-                      : "Public channel"}{" "}
+                  {channel()?.kind === "private"
+                    ? "Private channel"
+                    : "Public channel"}{" "}
                   · {members().length}{" "}
                   {members().length === 1 ? "member" : "members"}
                   <Show when={active() && !channel()?.archived}>
@@ -653,7 +629,6 @@ export default function App() {
                     fallback={
                       <Welcome
                         create={() => setDialog("channel")}
-                        dm={() => setDialog("dm")}
                         browse={() => setDialog("quick")}
                         hasChannels={channels().length > 0}
                       />
@@ -665,55 +640,22 @@ export default function App() {
                         historyPanel = el;
                       }}
                     >
-                      <Show
-                        when={
-                          !messages.length ||
-                          channel()?.kind === "dm" ||
-                          !writable()
-                        }
-                      >
+                      <Show when={!messages.length || !writable()}>
                         <div class="channel-intro">
                           <div class="hash">
                             <Show
                               when={channel()?.kind === "private"}
-                              fallback={
-                                channel()?.kind === "dm" ? (
-                                  <MessageCircle size={16} />
-                                ) : (
-                                  <Hash size={16} />
-                                )
-                              }
+                              fallback={<Hash size={16} />}
                             >
                               <Lock size={16} />
                             </Show>
                           </div>
                           <h2>{channelName()}</h2>
                           <p>
-                            <Show
-                              when={channel()?.kind === "dm"}
-                              fallback={
-                                channel()?.archived
-                                  ? "This channel is archived. Its history remains available."
-                                  : "Replies are grouped into threads."
-                              }
-                            >
-                              Direct message. Owners of participating agents can
-                              also view it.
-                            </Show>
+                            {channel()?.archived
+                              ? "This channel is archived. Its history remains available."
+                              : "Replies are grouped into threads."}
                           </p>
-                          <Show
-                            when={
-                              channel()?.kind === "dm" &&
-                              (channel()?.observers || []).length
-                            }
-                          >
-                            <p>
-                              Observers:{" "}
-                              {(channel()?.observers || [])
-                                .map((id) => person(id)?.name || id)
-                                .join(", ")}
-                            </p>
-                          </Show>
                           <Show
                             when={
                               !writable() &&
@@ -811,7 +753,7 @@ export default function App() {
                           <X class="close-icon" size={16} />
                         </button>
                       </div>
-                      <div class="history">
+                      <div class="history" ref={threadPanel}>
                         <MessageRow
                           message={t()}
                           threaded
@@ -901,11 +843,9 @@ export default function App() {
                 ? "Quick switcher"
                 : dialog() === "channel"
                   ? "Create a channel"
-                  : dialog() === "dm"
-                    ? "New direct message"
-                    : dialog() === "members"
-                      ? "Members"
-                      : "Channel settings"
+                  : dialog() === "members"
+                    ? "Members"
+                    : "Channel settings"
             }
           >
             <Show when={error()}>
@@ -916,7 +856,6 @@ export default function App() {
             <Show when={dialog() === "quick"}>
               <QuickSwitcher
                 channels={channels()}
-                label={label}
                 select={selectChannel}
                 close={closeDialog}
               />
@@ -925,17 +864,7 @@ export default function App() {
               <NewChannel
                 busy={busy()}
                 close={closeDialog}
-                create={createConversation}
-              />
-            </Show>
-            <Show when={dialog() === "dm"}>
-              <NewDirectMessage
-                busy={busy()}
-                close={closeDialog}
-                create={createConversation}
-                people={people()}
-                person={person}
-                me={state().me?.id}
+                create={createChannel}
               />
             </Show>
             <Show when={dialog() === "members" && channel()}>

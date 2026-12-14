@@ -71,13 +71,13 @@ export function ChannelSettings(props: {
           disabled={!props.lastMessage || props.busy}
           onClick={() =>
             props.run({
-              op: "mark",
+              op: "mark_all",
               channel: props.channel.id,
               message: props.lastMessage,
             })
           }
         >
-          Mark as read
+          Mark channel and threads as read
         </button>
         <Show when={props.canManage}>
           <form class="form-grid" onSubmit={saveRetention}>
@@ -113,7 +113,7 @@ export function ChannelSettings(props: {
             Archive channel
           </button>
         </Show>
-        <Show when={props.writable && props.channel.kind !== "dm"}>
+        <Show when={props.writable}>
           <button
             class="button"
             disabled={props.busy}

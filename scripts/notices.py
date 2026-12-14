@@ -109,6 +109,7 @@ def notices():
         "production dependencies and generated helpers of the embedded web app. "
         "See Inter-LICENSE.txt for the font.",
     ]
+    sections.append((ROOT / "web/src/providers/LICENSE.txt").read_text(encoding="utf-8").strip())
     for name, base, files in (*go_packages(), *web_packages()):
         for path in files:
             text = path.read_text(encoding="utf-8").strip()

@@ -69,12 +69,12 @@ func TestEventCursorIsolationAndValidation(t *testing.T) {
 	req.After = agent.do(req).Cursor
 	other.deny(req)
 	owner.post(ch, "", "@worker other agent")
-	dm := owner.do(api.Request{Op: "dm", Targets: []string{agent.id}}).Channel.ID
-	owner.post(dm, "", "direct message")
+	root := agent.post(ch, "", "question")
+	owner.post(ch, root, "reply")
 	if res := agent.do(req); res.Cursor != req.After || res.Truncated || len(res.Notifications) != 0 {
 		t.Fatalf("other streams changed cursor: %+v", res)
 	}
-	req.EventKind = "dm"
+	req.EventKind = "reply"
 	agent.deny(req)
 	req.After = "invalid"
 	agent.deny(req)
@@ -128,14 +128,16 @@ func TestEventRetentionRevocationAndMaxAge(t *testing.T) {
 func TestPassiveEventsAllowInactivityArchive(t *testing.T) {
 	f := fixture(t)
 	owner, agent := f.human("alice"), f.agent("alice", "review")
-	req := api.Request{Op: "events", EventKind: "dm"}
+	ch := owner.channel("backend", false)
+	agent.join(ch)
+	agent.do(api.Request{Op: "subscribe", Channel: ch, Level: "all"})
+	req := api.Request{Op: "events", EventKind: "message"}
 	req.After = agent.do(req).Cursor
 	f.advance(29 * 24 * time.Hour)
 	agent.do(req)
-	dm := owner.do(api.Request{Op: "dm", Targets: []string{agent.id}}).Channel.ID
-	owner.post(dm, "", "@here")
+	owner.post(ch, "", "@here")
 	res := agent.do(req)
-	if len(res.Notifications) != 1 || res.Notifications[0].Kind != "dm" {
+	if len(res.Notifications) != 1 || res.Notifications[0].Kind != "message" {
 		t.Fatalf("passive agent should not be online for @here: %+v", res)
 	}
 	f.advance(2 * 24 * time.Hour)

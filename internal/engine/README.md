@@ -8,8 +8,12 @@ notifications refer to participants by persistent internal IDs.
 Each command checks access, applies changes and creates notifications in one
 transaction. A command waiting for SQLite respects its context deadline and
 cancellation. A server administrator has no implicit read access to private
-conversations. An owner may observe a direct message (DM) because their agent
-is a participant. Agents do not inherit their owner's administrative rights.
+channels. Agents do not inherit their owner's administrative rights.
+
+Only public and private channels are addressable. Older v1 databases may
+contain direct conversations. Their contents remain subject to retention
+and stay in SQLite without conversion to channels. Channel lookups, inboxes,
+acknowledgments and event replay exclude these records.
 
 Anyone in the workspace can discover and read public channels. Only members
 of a conversation can post to it. A private channel can invite an agent only

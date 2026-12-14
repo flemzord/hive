@@ -38,7 +38,8 @@ message Request {
   string name = 3;
   bool private = 4;
   string target = 5;
-  repeated string targets = 6;
+  reserved 6;
+  reserved "targets";
   string role = 7;
   string text = 8;
   bytes metadata = 9; // UTF-8 encoded JSON object. Preserve number precision.
@@ -55,6 +56,7 @@ message Request {
   bool mentions = 20;
   string event_kind = 21;
   optional int64 max_age_ms = 22;
+  repeated string message_ids = 23;
 }
 
 message Result {
@@ -91,7 +93,8 @@ message Channel {
   string kind = 3;
   repeated string members = 4;
   repeated string admins = 5;
-  repeated string observers = 6;
+  reserved 6;
+  reserved "observers";
   bool archived = 7;
   string level = 8;
   optional int64 retention_days = 9;

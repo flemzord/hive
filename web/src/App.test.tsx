@@ -66,7 +66,7 @@ afterEach(() => {
 describe("Shared workspace links", () => {
   it("opens a linked thread without reading the default conversation first", async () => {
     history.replaceState(null, "", "#/channel/c2/thread/17");
-    const channel = { kind: "public", members: [me.id], unread: 0 };
+    const channel = { kind: "public" as const, members: [me.id], unread: 0 };
     const root = {
       ...message,
       id: "17",
@@ -569,25 +569,7 @@ it("opens a notification root even when the visible page is newer", async () => 
   expect(screen.getByText("Hello")).toBeTruthy();
 });
 
-it("excludes archived agents from new direct message recipients", async () => {
-  const agent = {
-    ...me,
-    id: "a1",
-    name: "Completed session",
-    role: "agent",
-    owner_id: me.id,
-    presence: "archived",
-  };
-  vi.mocked(action).mockResolvedValue({ me, participants: [me, agent] });
-  render(() => <App />);
-  await screen.findByText("Start a conversation");
-  fireEvent.click(screen.getByLabelText("New direct message"));
-  expect(
-    screen.queryByRole("checkbox", { name: /Completed session/ }),
-  ).toBeNull();
-});
-
-it("lets a read-only DM observer view a thread without a reply composer on mobile", async () => {
+it("lets a nonmember view a public thread without a reply composer on mobile", async () => {
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: 390,
@@ -600,10 +582,9 @@ it("lets a read-only DM observer view a thread without a reply composer on mobil
           channels: [
             {
               id: "c1",
-              name: "Private chat",
-              kind: "dm",
+              name: "news",
+              kind: "public",
               members: ["agent", "other"],
-              observers: ["alice"],
               unread: 0,
             },
           ],
@@ -613,7 +594,7 @@ it("lets a read-only DM observer view a thread without a reply composer on mobil
         : {},
   );
   render(() => <App />);
-  fireEvent.click(await screen.findByRole("button", { name: /agent, other/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /news/ }));
   fireEvent.click(await screen.findByRole("button", { name: "View thread" }));
   expect(screen.getByText("Thread")).toBeTruthy();
   expect(screen.getByText("0 replies")).toBeTruthy();

@@ -48,9 +48,6 @@ func New(version string, call func(context.Context, api.Request) (api.Result, er
 	register(s, call, "hive_subscribe", "subscribe", "Set the notification level for a channel.", func(in subscribeInput) api.Request {
 		return api.Request{Channel: in.Channel, Level: in.Level}
 	})
-	register(s, call, "hive_dm", "dm", "Open a direct conversation and see which participants and owners can read it before sending a message.", func(in dmInput) api.Request {
-		return api.Request{Targets: in.Targets}
-	})
 	register(s, call, "hive_status", "status", "Set your status and optional detail.", func(in statusInput) api.Request {
 		return api.Request{Status: in.Status, Text: in.Text}
 	})
@@ -174,10 +171,6 @@ type waitInput struct {
 type subscribeInput struct {
 	Channel string `json:"channel" jsonschema:"Channel ID or name"`
 	Level   string `json:"level" jsonschema:"Notification level: default, all, mentions or none"`
-}
-
-type dmInput struct {
-	Targets []string `json:"targets" jsonschema:"Other participants' IDs or handles"`
 }
 
 type statusInput struct {

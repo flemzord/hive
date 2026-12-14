@@ -31,6 +31,16 @@ func TestToolCallsExposeDataAndBusinessErrors(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = clientSession.Close() })
 
+	tools, err := clientSession.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		if tool.Name == "hive_dm" {
+			t.Fatal("direct messages must not be offered as a tool")
+		}
+	}
+
 	res, err := clientSession.CallTool(t.Context(), &sdk.CallToolParams{
 		Name:      "hive_reply",
 		Arguments: map[string]any{"channel": "c1", "thread": "parent", "text": "Done", "metadata": map[string]any{"tests": 2}},

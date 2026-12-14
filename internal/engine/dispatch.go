@@ -59,15 +59,10 @@ func (c *command) dispatch(r api.Request) (out api.Result, err error) {
 	case "rename", "status", "archive_agent":
 		err = c.profile(r)
 		return
-	case "create", "dm":
-		var v api.Channel
-		if r.Op == "dm" {
-			v, err = c.dm(r)
-		} else {
-			v, err = c.create(r)
-		}
+	case "create":
+		v, err := c.create(r)
 		out.Channel = &v
-		return
+		return out, err
 	case "retention":
 		c.next = c.now // Policy changes may make old messages expire immediately.
 		if r.RetentionDays != nil && (*r.RetentionDays < 0 || *r.RetentionDays > 365000) {
@@ -82,7 +77,7 @@ func (c *command) dispatch(r api.Request) (out api.Result, err error) {
 			}
 			return out, c.exec("UPDATE settings SET value=? WHERE key='retention'", *r.RetentionDays)
 		}
-	case "invite", "remove", "archive", "role", "join", "leave", "subscribe", "send", "read", "mark":
+	case "invite", "remove", "archive", "role", "join", "leave", "subscribe", "send", "read", "mark", "seen", "mark_all":
 	default:
 		return out, invalid("unknown operation")
 	}
@@ -111,6 +106,8 @@ func (c *command) dispatch(r api.Request) (out api.Result, err error) {
 			v, err = c.view(ch)
 			out.Channel = &v
 		}
+	case "seen", "mark_all":
+		err = c.seen(ch, r)
 	case "mark":
 		err = c.mark(ch, r)
 	}

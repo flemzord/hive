@@ -17,14 +17,13 @@ CREATE INDEX IF NOT EXISTS owners ON participants(owner);
 CREATE INDEX IF NOT EXISTS inactive_agents ON participants(last_seen) WHERE owner IS NOT NULL AND archived=0;
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('public','private','dm')),
+    kind TEXT NOT NULL CHECK (kind IN ('public','private')),
     name TEXT NOT NULL,
     creator TEXT NOT NULL REFERENCES participants(id),
-    dm_key TEXT UNIQUE,
     archived INTEGER NOT NULL DEFAULT 0,
     retention INTEGER CHECK (retention >= 0)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS channel_names ON conversations(name COLLATE NOCASE) WHERE kind <> 'dm';
+CREATE UNIQUE INDEX IF NOT EXISTS channel_names ON conversations(name COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS members (
     conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     participant TEXT NOT NULL REFERENCES participants(id),

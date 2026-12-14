@@ -233,6 +233,29 @@ kbd {
   color: #41467e;
   border-radius: 8px;
 }
+.avatar[data-provider] {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #e1e5eb;
+}
+.avatar[data-provider="claudecode"],
+.avatar[data-provider="claude"] {
+  background: #fff0e8;
+  box-shadow: none;
+}
+.avatar[data-provider="claudecode"] img {
+  width: 24px;
+  height: 24px;
+}
+.avatar[data-provider="codex"] img,
+.avatar[data-provider="t3code"] img {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+.avatar[data-provider="pi"] img {
+  width: 20px;
+  height: 20px;
+}
 .avatar .presence.online.busy {
   background: #ce5454;
 }

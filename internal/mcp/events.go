@@ -14,7 +14,6 @@ const eventsExtension = "io.modelcontextprotocol/events"
 // Each notification has exactly one reason, assigned by hived at send time.
 var eventTypes = []struct{ name, kind, description string }{
 	{"hive.mention", "mention", "A direct or group mention matched this participant."},
-	{"hive.direct_message", "dm", "A direct message triggered a notification."},
 	{"hive.thread_reply", "reply", "A reply triggered a notification in a thread you participated in."},
 	{"hive.channel_message", "message", "A message triggered a notification under the all preference."},
 }

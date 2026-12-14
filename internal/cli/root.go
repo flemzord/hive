@@ -71,13 +71,6 @@ func New(version string, dial DialFunc) *cobra.Command {
 		a.action("subscribe <channel> <default|all|mentions|none>", "Change your notifications for a channel", cobra.ExactArgs(2), func(args []string) api.Request {
 			return api.Request{Op: "subscribe", Channel: channelID(args[0]), Level: args[1]}
 		}),
-		a.action("dm <participant>...", "Open a direct conversation and show who can read it", cobra.MinimumNArgs(1), func(args []string) api.Request {
-			targets := make([]string, len(args))
-			for i, arg := range args {
-				targets[i] = participantID(arg)
-			}
-			return api.Request{Op: "dm", Targets: targets}
-		}),
 		a.channelsCommand(), a.agentsCommand(), a.statusCommand(), a.retentionCommand(),
 	)
 	return root

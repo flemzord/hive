@@ -64,7 +64,7 @@ func TestEventsRequireNegotiation(t *testing.T) {
 }
 
 func TestEventDiscoveryAndPoll(t *testing.T) {
-	calls := make(chan api.Request, 4)
+	calls := make(chan api.Request, 1)
 	cs := eventClient(t, "2026-07-28", true, func(_ context.Context, q api.Request) (api.Result, error) {
 		calls <- q
 		return api.Result{Cursor: "next", HasMore: true, Truncated: true, Notifications: []api.Notification{{ID: "11", Message: api.Message{ID: "7", AuthorID: "a", ChannelID: "c", Thread: "3", CreatedAt: "2026-12-14T12:00:00Z", Text: "private text", Metadata: json.RawMessage(`{"private":true}`)}}}}, nil
@@ -73,7 +73,7 @@ func TestEventDiscoveryAndPoll(t *testing.T) {
 		t.Fatal("missing Events capability")
 	}
 	list, err := sdk.CallCustomMethod[*sdk.ListResourcesParams, *listEventsResult](t.Context(), cs, "events/list", &sdk.ListResourcesParams{})
-	if err != nil || list.ResultType != "complete" || len(list.Events) != 4 {
+	if err != nil || list.ResultType != "complete" || len(list.Events) != 3 {
 		t.Fatalf("events/list: %+v %v", list, err)
 	}
 	for i, d := range list.Events {
@@ -86,7 +86,7 @@ func TestEventDiscoveryAndPoll(t *testing.T) {
 			t.Fatal(err)
 		}
 		q := <-calls
-		if q.Op != "events" || q.EventKind != []string{"mention", "dm", "reply", "message"}[i] || q.MaxAgeMS == nil || *q.MaxAgeMS != age || q.Limit != 1 || q.After != cursor {
+		if q.Op != "events" || q.EventKind != []string{"mention", "reply", "message"}[i] || q.MaxAgeMS == nil || *q.MaxAgeMS != age || q.Limit != 1 || q.After != cursor {
 			t.Fatalf("wrong request: %+v", q)
 		}
 		if len(out.Events) != 1 || out.Events[0].Name != d.Name || out.Events[0].EventID != "11" || out.Events[0].Data["threadId"] != "3" || out.Cursor != "next" || !out.HasMore || !out.Truncated || out.NextPollMS < 1000 {
@@ -110,6 +110,7 @@ func TestInvalidEventSubscription(t *testing.T) {
 	}{
 		{pollParams{}, -32602},
 		{pollParams{Name: "unknown"}, -32023},
+		{pollParams{Name: "hive.direct_message"}, -32023},
 		{pollParams{Name: "hive.mention", Arguments: map[string]any{"owner": "other"}}, -32602},
 		{pollParams{Name: "hive.mention", Cursor: &empty}, -32602},
 		{pollParams{Name: "hive.mention", MaxEvents: &zero}, -32602},

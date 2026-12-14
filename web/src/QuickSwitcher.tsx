@@ -1,19 +1,18 @@
 import { createMemo, createSignal, For } from "solid-js";
-import { Hash, Lock, MessageCircle } from "lucide-solid";
+import { Hash, Lock } from "lucide-solid";
 import type { Channel } from "./api";
 
 export function QuickSwitcher(props: {
   channels: Channel[];
-  label: (channel: Channel) => string;
   select: (id: string) => void;
   close: () => void;
 }) {
   const [query, setQuery] = createSignal("");
   const [cursor, setCursor] = createSignal(0);
   const matches = createMemo(() => {
-    const filter = query().trim().replace(/^[#@]/, "").toLocaleLowerCase("en");
+    const filter = query().trim().replace(/^#/, "").toLocaleLowerCase("en");
     return props.channels.filter((c) =>
-      props.label(c).toLocaleLowerCase("en").includes(filter),
+      c.name.toLocaleLowerCase("en").includes(filter),
     );
   });
   const open = (c: Channel) => {
@@ -37,7 +36,7 @@ export function QuickSwitcher(props: {
   return (
     <>
       <h2>Quick switcher</h2>
-      <p>Search channels, archives, or direct messages.</p>
+      <p>Search active and archived channels.</p>
       <label class="field">
         Conversation
         <input
@@ -48,11 +47,11 @@ export function QuickSwitcher(props: {
             setCursor(0);
           }}
           onKeyDown={navigate}
-          placeholder="Channel or participant name"
+          placeholder="Channel name"
         />
       </label>
       <div class="quick-results">
-        <For each={matches()} fallback={<p>No conversations found.</p>}>
+        <For each={matches()} fallback={<p>No channels found.</p>}>
           {(c, index) => (
             <button
               id={"quick-" + index()}
@@ -60,14 +59,8 @@ export function QuickSwitcher(props: {
               classList={{ highlight: cursor() === index() }}
               onClick={() => open(c)}
             >
-              {c.kind === "private" ? (
-                <Lock size={16} />
-              ) : c.kind === "dm" ? (
-                <MessageCircle size={16} />
-              ) : (
-                <Hash size={16} />
-              )}
-              {props.label(c)}
+              {c.kind === "private" ? <Lock size={16} /> : <Hash size={16} />}
+              {c.name}
               {c.archived ? " · Archived" : ""}
             </button>
           )}

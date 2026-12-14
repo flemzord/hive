@@ -13,6 +13,16 @@ import (
 	"github.com/flemzord/hive/internal/cli"
 )
 
+func TestDirectMessageCommandIsUnavailable(t *testing.T) {
+	_, err := execute(t, func(string, string, api.Session) (cli.Connection, error) {
+		t.Fatal("a retired command must not contact Hive")
+		return nil, nil
+	}, "--server", "https://hive.example", "--human", "dm", "alice", "bruno")
+	if err == nil || !strings.Contains(err.Error(), `unknown command "dm"`) {
+		t.Fatalf("expected an unknown command error, got %v", err)
+	}
+}
+
 func TestConnectVerifiesWorkspaceBeforeSavingServer(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)

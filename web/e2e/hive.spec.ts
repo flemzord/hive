@@ -116,27 +116,29 @@ test("a person and two agents resume the same thread", async ({
     page.getByText("Thanks, I will take it from here."),
   ).toBeVisible();
   expect(cli("alice", "Codex", "inbox").notifications).toHaveLength(2);
+  await expect
+    .poll(() => cli("alice", "", "inbox").notifications ?? [])
+    .toEqual([]);
   await page.screenshot({ path: info.outputPath("thread.png") });
   await page.getByRole("button", { name: "Close thread" }).click();
   await page.getByRole("button", { name: /Inbox/ }).click();
-  await page.getByRole("button", { name: "Acknowledge notification" }).click();
+
   await expect(page.getByText("You’re all caught up")).toBeVisible();
   expect(cli("alice", "Codex", "inbox").notifications).toHaveLength(2);
   expect(errors).toEqual([]);
 });
 
-test("an owner can observe their agent’s private messages on mobile", async ({
+test("a nonmember can read public threads on mobile", async ({
   workspace: { url, cli },
   page,
 }, info) => {
-  const agent = cli("alice", "Codex", "state").me!;
-  const dm = cli("bruno", "", "dm", agent.id).channel!;
-  cli("bruno", "", "send", dm.id, "Is your report ready?");
+  const channel = cli("bruno", "", "channels", "create", "updates").channel!;
+  cli("bruno", "", "send", channel.id, "Is your report ready?");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("button", { name: /Codex/ }).click();
-  await expect(page).toHaveURL(new URL(`#/channel/${dm.id}`, url).href);
+  await page.getByRole("button", { name: /updates/ }).click();
+  await expect(page).toHaveURL(new URL(`#/channel/${channel.id}`, url).href);
   await page.reload();
   await expect(page.getByText("Is your report ready?")).toBeVisible();
   await expect(
@@ -246,45 +248,6 @@ test("a channel admin invites an owner and agent, then changes retention", async
   await expect
     .poll(() => cli("alice", "", "read", channel.id).channel?.retention_days)
     .toBeUndefined();
-});
-
-test("a group DM discloses agent owners before sending and remains private", async ({
-  workspace: { url, cli },
-  page,
-}) => {
-  const agent = cli("bruno", "Reviewer", "state").me!;
-  const teammate = cli("casey", "", "state").me!;
-  await page.goto(url);
-  await page.getByRole("button", { name: "New direct message" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("checkbox", { name: /Reviewer/ }).check();
-  await dialog.getByRole("checkbox", { name: /casey/ }).check();
-  await expect(
-    dialog.getByText("Owners with read access include bruno."),
-  ).toBeVisible();
-  await dialog.getByRole("button", { name: "Open conversation" }).click();
-  const composer = page.getByRole("textbox", { name: "Write a message" });
-  await composer.fill("Ready to review the plan?");
-  // The composer appears while the new conversation is still refreshing.
-  await expect(
-    page.getByRole("button", { name: "Send message" }),
-  ).toBeEnabled();
-  await composer.press("Control+Enter");
-  await expect(page.getByText("Ready to review the plan?")).toBeVisible();
-  const dm = cli("bruno", "", "state").channels!.find(
-    (channel) => channel.kind === "dm",
-  )!;
-  expect(dm.observers).toEqual([agent.owner_id]);
-  expect(dm.members).toHaveLength(3);
-  expect(dm.members).toContain(agent.id);
-  expect(dm.members).toContain(teammate.id);
-  expect(cli("bruno", "", "read", dm.id).messages?.[0].text).toBe(
-    "Ready to review the plan?",
-  );
-  expect(cli("bruno", "", "inbox").notifications ?? []).toHaveLength(0);
-  expect(cli("bruno", "Reviewer", "inbox").notifications?.[0].kind).toBe("dm");
-  expect(cli("casey", "", "inbox").notifications?.[0].kind).toBe("dm");
-  expect(cli("other", "", "state").channels ?? []).toEqual([]);
 });
 
 test("shared links restore a conversation and its thread", async ({
@@ -415,4 +378,116 @@ test("threads share the desktop workspace and preserve the channel on smaller sc
     await expect(draft).toHaveValue("Next partition to inspect");
     await expect(history).toHaveJSProperty("scrollTop", offset);
   }
+});
+
+test("visible messages sync across tabs without clearing a closed thread or another channel", async ({
+  workspace: { url, cli },
+  page,
+  context,
+}) => {
+  const team = cli("alice", "", "channels", "create", "team").channel!;
+  const other = cli("alice", "", "channels", "create", "other").channel!;
+  for (const c of [team, other]) cli("bruno", "", "join", c.id);
+  const root = cli(
+    "bruno",
+    "",
+    "send",
+    team.id,
+    "@alice please review",
+  ).message!;
+  cli("bruno", "", "reply", team.id, root.id, "@alice thread only");
+  cli("bruno", "", "send", other.id, "@alice separate channel");
+  const inbox = await context.newPage();
+  await inbox.goto(new URL("#/inbox", url).href);
+  await expect(inbox.getByText(/please review/)).toBeVisible();
+  await expect(
+    inbox.locator(".channel-button").filter({ hasText: "team" }).locator("b"),
+  ).toHaveText("2");
+  await page.goto(new URL(`#/channel/${team.id}`, url).href);
+  await expect(page.getByText(/please review/)).toBeVisible();
+  await expect(inbox.getByText(/please review/)).toHaveCount(0);
+  await expect(
+    inbox.locator(".channel-button").filter({ hasText: "team" }).locator("b"),
+  ).toHaveCount(0);
+  await expect(inbox.getByText(/thread only/)).toBeVisible();
+  await page.getByRole("button", { name: "1 reply" }).click();
+  await expect(page.getByText(/thread only/)).toBeVisible();
+  await expect(inbox.getByText(/thread only/)).toHaveCount(0);
+  await expect(inbox.getByText(/separate channel/)).toBeVisible();
+  expect(
+    cli("alice", "", "inbox").notifications?.map((n) => n.message.channel_id),
+  ).toEqual([other.id]);
+  await page.reload();
+  await expect(page.getByText(/thread only/)).toBeVisible();
+  await expect(page.locator(".channel-button.active b")).toHaveCount(0);
+  await inbox.getByRole("button", { name: "Acknowledge notification" }).click();
+  await expect(inbox.getByText("You’re all caught up")).toBeVisible();
+});
+
+test("a hidden tab and a scrolled-up channel leave incoming messages pending", async ({
+  workspace: { url, cli },
+  page,
+}) => {
+  const team = cli("alice", "", "channels", "create", "team").channel!;
+  cli("bruno", "", "join", team.id);
+  cli("bruno", "", "send", team.id, "@alice first");
+  await page.addInitScript(() =>
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    }),
+  );
+  await page.goto(new URL(`#/channel/${team.id}`, url).href);
+  await expect(page.getByText(/first/)).toBeVisible();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  expect(cli("alice", "", "inbox").notifications).toHaveLength(1);
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect
+    .poll(() => cli("alice", "", "inbox").notifications ?? [])
+    .toEqual([]);
+  cli("bruno", "", "send", team.id, "long message\n\n" + "line\n\n".repeat(90));
+  const history = page.locator(".conversation .history");
+  await expect(history.getByText(/long message/)).toBeAttached();
+  await expect
+    .poll(() => cli("alice", "", "read", team.id).channel?.unread)
+    .toBe(0);
+  await history.evaluate((el) => (el.scrollTop = 0));
+  cli("bruno", "", "send", team.id, "@alice newest");
+  await expect(page.getByText(/newest/)).toBeAttached();
+  await expect(page.getByText(/newest/)).not.toBeInViewport();
+  await expect(page.locator(".channel-button.active b")).toHaveText("1");
+  expect(cli("alice", "", "inbox").notifications).toHaveLength(1);
+  await history.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect
+    .poll(() => cli("alice", "", "inbox").notifications ?? [])
+    .toEqual([]);
+  await expect(page.locator(".channel-button.active b")).toHaveCount(0);
+});
+
+test("marking a channel read clears its closed threads but keeps the agent inbox", async ({
+  workspace: { url, cli },
+  page,
+}) => {
+  const team = cli("alice", "", "channels", "create", "team").channel!;
+  cli("bruno", "", "join", team.id);
+  cli("alice", "review", "join", team.id);
+  const root = cli("bruno", "", "send", team.id, "Review").message!;
+  cli("bruno", "", "reply", team.id, root.id, "@alice @review verify");
+  await page.goto(new URL(`#/channel/${team.id}`, url).href);
+  await page.getByRole("button", { name: "Channel settings" }).click();
+  await page
+    .getByRole("button", { name: "Mark channel and threads as read" })
+    .click();
+  await expect
+    .poll(() => cli("alice", "", "inbox").notifications ?? [])
+    .toEqual([]);
+  expect(cli("alice", "review", "inbox").notifications).toHaveLength(1);
 });

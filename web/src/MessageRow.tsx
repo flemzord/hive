@@ -43,7 +43,11 @@ export function MessageRow(props: {
             {displayTime(props.message.created_at)}
           </time>
         </div>
-        <div class="markdown" innerHTML={safeMarkdown(props.message.text)} />
+        <div
+          data-message-id={props.message.id}
+          class="markdown"
+          innerHTML={safeMarkdown(props.message.text)}
+        />
         <Show when={props.message.metadata != null}>
           <details class="metadata">
             <summary>JSON metadata</summary>

@@ -1,3 +1,5 @@
+import { createMemo, Show } from "solid-js";
+import { providerIcon } from "./providerIcon";
 import type { Participant } from "./api";
 import { initials } from "./format";
 
@@ -11,15 +13,29 @@ export function presenceLabel(p?: Participant) {
 }
 
 export function Avatar(props: { person?: Participant }) {
-  const label = () =>
-    (props.person?.name || "Participant") + " · " + presenceLabel(props.person);
+  const icon = createMemo(() => providerIcon(props.person));
+  const label = () => {
+    const name = props.person?.name || "Participant";
+    const tool = icon()?.label;
+    return [
+      name,
+      tool?.toLowerCase() !== name.toLowerCase() && tool,
+      presenceLabel(props.person),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
   return (
     <div
       class={"avatar" + (props.person?.owner_id ? " agent" : "")}
+      role="img"
+      data-provider={icon()?.id}
       aria-label={label()}
       title={label()}
     >
-      {initials(props.person?.name || "")}
+      <Show when={icon()} fallback={initials(props.person?.name || "")}>
+        {(brand) => <img src={brand().src} alt="" width="21" height="21" />}
+      </Show>
       <i
         class={
           "presence " +

@@ -16,7 +16,7 @@ export function InboxView(props: {
           <div>
             <h2>Inbox</h2>
             <p>
-              Mentions, replies and direct messages that need your attention.
+              Mentions, replies and channel updates that need your attention.
             </p>
           </div>
         </div>
@@ -24,8 +24,8 @@ export function InboxView(props: {
           when={(props.state.notifications || []).length}
           fallback={
             <div class="empty">
-              <strong>You’re all caught up</strong>New notifications appear here
-              and remain until you acknowledge them.
+              <strong>You’re all caught up</strong>Notifications clear when you
+              read the message or acknowledge it here.
             </div>
           }
         >

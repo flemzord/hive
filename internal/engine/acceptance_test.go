@@ -98,21 +98,9 @@ func TestPresenceArchiveAndRetention(t *testing.T) {
 	}
 }
 
-func TestDMPurposeAndDelegation(t *testing.T) {
+func TestAgentCannotCreatePrivateChannelOrArchiveOtherOwnersAgent(t *testing.T) {
 	f := fixture(t)
-	alice, root := f.human("alice"), f.human("root")
 	a, b := f.agent("alice", "a"), f.agent("bruno", "b")
-	bruno := f.human("bruno")
-	c := a.do(api.Request{Op: "dm", Targets: []string{b.id}}).Channel
-	if len(c.Observers) != 2 {
-		t.Fatalf("owners not disclosed: %+v", c)
-	}
-	a.post(c.ID, "", "question")
-	b.post(c.ID, "", "response")
-	alice.allowRead(c.ID)
-	bruno.allowRead(c.ID)
-	alice.denyPost(c.ID)
-	root.denyRead(c.ID)
 	a.deny(api.Request{Op: "create", Name: "no", Private: true})
 	a.deny(api.Request{Op: "archive_agent", Target: b.id})
 }

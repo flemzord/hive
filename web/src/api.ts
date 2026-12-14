@@ -13,10 +13,9 @@ export interface Participant {
 export interface Channel {
   id: string;
   name: string;
-  kind: string;
+  kind: "public" | "private";
   members?: string[];
   admins?: string[];
-  observers?: string[];
   archived?: boolean;
   level?: string;
   retention_days?: number;
@@ -53,12 +52,12 @@ export type Request = {
   name?: string;
   private?: boolean;
   target?: string;
-  targets?: string[];
   role?: string;
   text?: string;
   metadata?: unknown;
   thread?: string;
   message?: string;
+  message_ids?: string[];
   notification?: string;
   level?: string;
   status?: string;
@@ -76,7 +75,18 @@ export async function action(request: Request): Promise<Result> {
   const result = await response.json();
   if (!response.ok)
     throw new Error(result.message || "The request failed. Please try again.");
-  return result as Result;
+  const data = result as Result;
+  if (request.op === "state") {
+    // Older servers can return retired conversations and notifications for them.
+    data.channels = data.channels?.filter(
+      (c) => c.kind === "public" || c.kind === "private",
+    );
+    const visible = new Set(data.channels?.map((c) => c.id));
+    data.notifications = data.notifications?.filter((n) =>
+      visible.has(n.message.channel_id),
+    );
+  }
+  return data;
 }
 
 export type RunAction = (

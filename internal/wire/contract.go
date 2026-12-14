@@ -17,9 +17,9 @@ func days[T, U int | int64](p *U) *T {
 
 func EncodeRequest(q api.Request) *pb.Request {
 	return &pb.Request{
-		EventKind: q.EventKind, MaxAgeMs: q.MaxAgeMS,
+		EventKind: q.EventKind, MaxAgeMs: q.MaxAgeMS, MessageIds: q.MessageIDs,
 		Op: q.Op, Channel: q.Channel, Name: q.Name, Private: q.Private,
-		Target: q.Target, Targets: q.Targets, Role: q.Role, Text: q.Text,
+		Target: q.Target, Role: q.Role, Text: q.Text,
 		Metadata: q.Metadata, Thread: q.Thread, Message: q.Message, Notification: q.Notification,
 		Level: q.Level, Status: q.Status, RetentionDays: days[int64](q.RetentionDays),
 		After: q.After, Before: q.Before, Limit: int64(q.Limit), TimeoutMs: int64(q.TimeoutMS), Mentions: q.Mentions,
@@ -28,9 +28,9 @@ func EncodeRequest(q api.Request) *pb.Request {
 
 func DecodeRequest(q *pb.Request) api.Request {
 	return api.Request{
-		EventKind: q.EventKind, MaxAgeMS: q.MaxAgeMs,
+		EventKind: q.EventKind, MaxAgeMS: q.MaxAgeMs, MessageIDs: q.MessageIds,
 		Op: q.Op, Channel: q.Channel, Name: q.Name, Private: q.Private,
-		Target: q.Target, Targets: q.Targets, Role: q.Role, Text: q.Text,
+		Target: q.Target, Role: q.Role, Text: q.Text,
 		Metadata: q.Metadata, Thread: q.Thread, Message: q.Message, Notification: q.Notification,
 		Level: q.Level, Status: q.Status, RetentionDays: days[int](q.RetentionDays),
 		After: q.After, Before: q.Before, Limit: int(q.Limit), TimeoutMS: int(q.TimeoutMs), Mentions: q.Mentions,
@@ -48,12 +48,12 @@ func decodeParticipant(p *pb.Participant) api.Participant {
 }
 
 func encodeChannel(c api.Channel) *pb.Channel {
-	return &pb.Channel{Id: c.ID, Name: c.Name, Kind: c.Kind, Members: c.Members, Admins: c.Admins, Observers: c.Observers,
+	return &pb.Channel{Id: c.ID, Name: c.Name, Kind: c.Kind, Members: c.Members, Admins: c.Admins,
 		Archived: c.Archived, Level: c.Level, RetentionDays: days[int64](c.RetentionDays), ReadUntil: c.ReadUntil, Unread: int64(c.Unread)}
 }
 
 func decodeChannel(c *pb.Channel) api.Channel {
-	return api.Channel{ID: c.Id, Name: c.Name, Kind: c.Kind, Members: c.Members, Admins: c.Admins, Observers: c.Observers,
+	return api.Channel{ID: c.Id, Name: c.Name, Kind: c.Kind, Members: c.Members, Admins: c.Admins,
 		Archived: c.Archived, Level: c.Level, RetentionDays: days[int](c.RetentionDays), ReadUntil: c.ReadUntil, Unread: int(c.Unread)}
 }
 
