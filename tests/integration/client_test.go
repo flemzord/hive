@@ -65,7 +65,7 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 		}
 		return result
 	}
-	startMCP := func(user string, args ...string) *mcp.ClientSession {
+	startClient := func(name, user string, args ...string) *mcp.ClientSession {
 		t.Helper()
 		// Close via EOF before cancelling the process so this also tests stdio shutdown.
 		processCtx, stop := context.WithCancel(context.Background())
@@ -75,7 +75,7 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 		transport := &mcp.CommandTransport{Command: cmd(processCtx, user, append(args, "mcp")...)}
 		caps := &mcp.ClientCapabilities{}
 		caps.AddExtension("io.modelcontextprotocol/events", map[string]any{})
-		client := mcp.NewClient(&mcp.Implementation{Name: "hive-integration", Version: "1"}, &mcp.ClientOptions{Capabilities: caps})
+		client := mcp.NewClient(&mcp.Implementation{Name: name, Version: "1"}, &mcp.ClientOptions{Capabilities: caps})
 		if err := mcp.AddSendingCustomMethod[*eventPoll, *eventPage](client, "events/poll"); err != nil {
 			t.Fatal(err)
 		}
@@ -89,6 +89,9 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 			}
 		})
 		return session
+	}
+	startMCP := func(user string, args ...string) *mcp.ClientSession {
+		return startClient("hive-integration", user, args...)
 	}
 	tool := func(session *mcp.ClientSession, name string, args map[string]any) api.Result {
 		t.Helper()
@@ -130,6 +133,27 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	if human == nil || human.ID == "" || human.OwnerID != "" || human.Handle == "" {
 		t.Fatalf("expected a verified human identity, got %+v", human)
 	}
+	// Codex starts MCP without CODEX_THREAD_ID and passes the thread on tools/call.
+	env = append(env, "CODEX_THREAD_ID=")
+	codex := startClient("codex-mcp-client", "alice")
+	for _, id := range []string{"01a275e3-dedd-7661-9b83-daaf47d61c2f", "01a275e3-dee7-7f40-a0cd-f043be7013d6"} {
+		response, err := codex.CallTool(t.Context(), &mcp.CallToolParams{Name: "hive_state", Meta: mcp.Meta{"threadId": id}})
+		if err != nil || response.IsError {
+			t.Fatalf("Codex state: %v %v", response, err)
+		}
+		data, _ := json.Marshal(response.StructuredContent)
+		var state api.Result
+		if json.Unmarshal(data, &state) != nil || state.Me == nil || state.Me.Tool != "codex" || state.Me.ID != cli("alice", "--session", id, "state").Me.ID {
+			t.Fatalf("unexpected Codex identity: %s", data)
+		}
+	}
+	for _, id := range []string{"", "invalid"} {
+		response, err := codex.CallTool(t.Context(), &mcp.CallToolParams{Name: "hive_state", Meta: mcp.Meta{"threadId": id}})
+		if err != nil || !response.IsError {
+			t.Fatalf("Codex reused previous identity: %v %v", response, err)
+		}
+	}
+	env = append(env, "CODEX_THREAD_ID=integration-session")
 	channel := cli("alice", "--human", "channels", "create", "backend").Channel
 	if channel == nil || channel.ID == "" {
 		t.Fatalf("expected a channel, got %+v", channel)

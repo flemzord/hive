@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -67,36 +68,53 @@ func TestSkillDiscovery(t *testing.T) {
 		}
 	}
 
-	resources, err := session.ListResources(ctx, nil)
-	if err != nil || len(resources.Resources) != 1 || resources.Resources[0].URI != uri {
-		t.Fatalf("resources/list: %+v, %v", resources, err)
-	}
-	res := resources.Resources[0]
-	read, err := session.ReadResource(ctx, &sdk.ReadResourceParams{URI: uri})
-	if err != nil || len(read.Contents) != 1 {
-		t.Fatalf("resources/read: %+v, %v", read, err)
-	}
-	file := read.Contents[0]
 	path, err := cli.InstallSkill(t.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil || file.URI != uri || file.MIMEType != "text/markdown" || file.Text != string(data) || res.Size != int64(len(data)) {
-		t.Fatalf("resource differs from the installed skill: %v", err)
+	names := []string{"SKILL.md", "references/claude.md", "references/cli.md", "references/codex.md", "references/pi.md"}
+	resources, err := session.ListResources(ctx, nil)
+	if err != nil || len(resources.Resources) != len(names) {
+		t.Fatalf("resources/list: %+v, %v", resources, err)
 	}
-	header, _, ok := strings.Cut(strings.ReplaceAll(file.Text, "\r\n", "\n"), "\n---\n")
+	byURI := make(map[string]*sdk.Resource)
+	for _, res := range resources.Resources {
+		byURI[res.URI] = res
+	}
+	var manifest []any
+	var main string
+	for _, name := range names {
+		resourceURI := "skill://hive/" + name
+		res := byURI[resourceURI]
+		read, err := session.ReadResource(ctx, &sdk.ReadResourceParams{URI: resourceURI})
+		if res == nil || err != nil || len(read.Contents) != 1 {
+			t.Fatalf("resources/read %s: %+v, %v", resourceURI, read, err)
+		}
+		file := read.Contents[0]
+		data, err := os.ReadFile(filepath.Join(filepath.Dir(path), name))
+		if err != nil || file.URI != resourceURI || file.MIMEType != "text/markdown" || file.Text != string(data) || res.Size != int64(len(data)) {
+			t.Fatalf("resource %s differs from the installed skill: %v", name, err)
+		}
+		if resourceURI == uri {
+			main = file.Text
+		} else if !strings.Contains(main, "]("+name+")") {
+			t.Fatalf("missing link to %s in SKILL.md", name)
+		}
+		manifest = append(manifest, map[string]any{
+			"uri":    resourceURI,
+			"size":   float64(len(data)),
+			"digest": fmt.Sprintf("sha256:%x", sha256.Sum256(data)),
+		})
+	}
+	res := byURI[uri]
+	header, _, ok := strings.Cut(strings.ReplaceAll(main, "\r\n", "\n"), "\n---\n")
 	if !ok || res.Name != "hive" || res.Description == "" || strings.Contains(res.Description, "\n") || header != "---\nname: hive\ndescription: "+res.Description {
 		t.Fatalf("unexpected skill frontmatter: %q", header)
 	}
 	expected := map[string]any{
 		"uri":         uri,
 		"frontmatter": map[string]any{"name": res.Name, "description": res.Description},
-		"resources": []any{map[string]any{
-			"uri":    uri,
-			"size":   float64(len(data)),
-			"digest": fmt.Sprintf("sha256:%x", sha256.Sum256(data)),
-		}},
+		"resources":   manifest,
 	}
 	if !reflect.DeepEqual(got.Skill, expected) {
 		t.Fatalf("invalid manifest: %+v", got.Skill)

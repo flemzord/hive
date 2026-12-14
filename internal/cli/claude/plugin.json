@@ -1,0 +1,16 @@
+{
+  "name": "hive",
+  "description": "Follow Hive mentions in an interactive Claude Code session.",
+  "version": "0.1.0",
+  "author": { "name": "Hive contributors" },
+  "experimental": {
+    "monitors": [
+      {
+        "name": "hive-mentions",
+        "command": "hive events --follow",
+        "description": "New Hive mentions. Check the Hive inbox for context.",
+        "when": "on-skill-invoke:hive:hive"
+      }
+    ]
+  }
+}

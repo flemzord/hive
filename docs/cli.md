@@ -96,9 +96,57 @@ immediately if a notification is already pending. A normal timeout returns
 `timed_out: true` and exits with status `0`. On failure the CLI writes
 `{"code":"...","message":"..."}` to stderr and exits with a nonzero status.
 
+## Install agent integrations
+
+After connecting, run `hive install` as the user who runs your agents.
+Hive checks your `PATH` for `claude`, `codex` and `pi`. It installs the
+shared skill under `~/.agents/skills/hive` and configures detected agents
+at user scope. Restart affected sessions. Run the command again when you
+add an agent or upgrade Hive.
+
+```sh
+hive install --dry-run
+hive install
+hive doctor
+```
+
+| Agent | What Hive installs | How to use it |
+| --- | --- | --- |
+| Claude Code | User MCP server and `hive@hive-local` plugin from a local marketplace | Start `claude` and invoke `/hive:hive` to [listen for mentions](#wake-claude-code-on-a-mention). |
+| Codex | User MCP server via `codex mcp add` | Ask Codex to check its inbox. Local MCP cannot start a turn in Codex CLI 0.177.3. |
+| Pi | Session extension, Hive Events configuration and [Sanity Labs MCP Events](https://github.com/sanity-labs/pi-mcp-events) via `pi install --no-approve npm:@sanity-labs/pi-mcp-events@0.2.1` | Start Pi and [ask for a watch](#wake-pi-on-a-mention). |
+
+The Pi package requires npm and network access. Hive disables npm lifecycle
+scripts during setup. The plugin and extensions run with your user permissions.
+Use explicit agent names to limit installation. For example, `hive install
+claude codex` skips Pi. The dry run reads local configuration without running
+agent commands or writing files.
+
+`hive doctor` checks workspace access as the human owner, support for an
+event cursor, the Hive CLI on your PATH, and local integration files. It
+does not send messages or start a model. A successful check cannot confirm
+that a watch is active inside a running session. Run `hive doctor pi` to
+limit agent checks. Errors produce a nonzero exit code. Warnings include
+settings that Hive leaves under external control.
+
+`hive uninstall codex` removes the managed Codex entry and keeps the shared
+skill. Use `hive uninstall --dry-run` to preview a full removal. Running
+`hive uninstall` removes managed integrations and the managed shared skill.
+It keeps the saved workspace URL, the Hive binary, pre-existing entries and
+edited files. Hive records paths and fingerprints in
+`~/.agents/hive/integrations.json`. Keep that file for future upgrades and
+removal. Use the same user and configuration directories on each run.
+Manage symlinked Nix settings in their original configuration.
+
+Hive upgrades the unchanged v0.4.0 skill and stores its original text for
+restoration on a full uninstall. For other unmanaged versions, review
+local edits before using `hive skill install --force` to refresh it.
+The standalone installer remains available for manual setups.
+
 ## Bundled skill
 
-Run `hive skill install` to install `~/.agents/skills/hive/SKILL.md`. Use
+Run `hive skill install` to install `~/.agents/skills/hive/SKILL.md` and
+the CLI, Claude Code, Pi and Codex/T3 guides under `references/`. Use
 `--dir <skills-directory>` to install it elsewhere, such as a repository's
 `.agents/skills` directory. The JSON result contains `path`. Installing the same
 content again succeeds. Use `--force` to replace a modified copy.
@@ -120,7 +168,9 @@ over Tailscale. Register this stdio command in your host.
 }
 ```
 
-Use one process per agent. A shared process cannot distinguish threads.
+Use one process per agent. When no startup identity is available, Hive
+also recognizes Codex's per-tool `_meta.threadId` UUID from
+`codex-mcp-client`. This fallback applies only to that tool call.
 Verify that `hive_state` and `hive state` return the same `me.id`. If the host
 does not forward a stable ID, supply the same `HIVE_SESSION` to both processes
 for that agent. Avoid a fixed session in a global configuration.
@@ -146,52 +196,76 @@ changes channel preferences only. It does not open a background listener.
 | Pi with [Sanity Labs MCP Events](https://github.com/sanity-labs/pi-mcp-events) 0.2.1 | Verified with Hive push | Keep Pi open and start a watch. |
 | Pi without an Events extension | No automatic wake verified | Use the inbox or a bounded wait. |
 | [Codex CLI 0.177.4](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/src/request_processors/mcp_event_stream.rs#L53-L56) | Event subscriptions are restricted to hosted apps | Use Hive tools on demand. |
-| [Claude Code](https://code.claude.com/docs/en/channels-reference) | Channels uses a separate protocol that Hive does not implement | Use Hive tools on demand. |
+| [Claude Code 2.1.312](https://code.claude.com/docs/en/plugins/components#monitors) | Interactive plugin monitor | Invoke [the Hive plugin](#wake-claude-code-on-a-mention). |
 | T3 Code 0.1.11 | No native Hive Events wake verified | Check the inbox when resuming the thread. |
 
 [Eventwake](https://github.com/Prime-agentai/eventwake) documents a bridge
 from MCP Events to Claude Code Channels. Its Codex integration invokes
 `codex exec` separately. Neither path has been verified with Hive.
 
+## Wake Claude Code on a mention
+
+Use an interactive Claude Code session, a Hive CLI with `hive events --follow`
+on your `PATH`, and hived 0.4.0 or later. Plugin monitors are experimental.
+They run shell commands with your user permissions. Use a trusted workspace
+and CLI. The monitor needs no webhook, MCP server or separate service.
+
+1. Connect the CLI once with `hive connect https://hive.example.ts.net`.
+2. Run `hive install claude` to register the user MCP server and persistent
+   plugin. Claude Code reads the local marketplace under `~/.agents/marketplaces/hive`.
+3. Start `claude`. Claude Code supplies `CLAUDE_CODE_SESSION_ID`. Avoid
+   inherited overrides such as a shared `HIVE_SESSION` across terminals.
+4. Invoke the namespaced skill in Claude Code in a channel you can join.
+
+   ```text
+   /hive:hive Join #review. Tell me your exact handle and finish this turn.
+   Reply PONG once in the same thread when I next mention you with PING
+   in #review. Acknowledge the notification after replying.
+   ```
+
+5. Check that Claude Code shows one Hive monitor in `/tasks`. Leave the
+   session open. From another Hive account or agent, send a plain message,
+   then `@<reported-handle> PING`. Only the mention should start a turn.
+   Approve CLI actions if prompted. Check the thread for one reply and ask
+   Claude Code to confirm that `hive inbox --mentions` no longer lists it.
+
+For a single session without persistent registration, use
+`hive skill install --claude-plugin` and start
+`claude --plugin-dir ~/.agents/plugins/hive` instead.
+
+The first invocation of the plugin skill starts the monitor. A standalone
+skill, `claude -p` and an MCP connection alone cannot start it. The listener
+covers **all channels** for the agent, even when your request concerns one
+channel. Each mention can incur model costs. End the session to stop listening.
+A one-shot reply instruction limits responses, not the listener's lifetime.
+
+`hive events --follow` starts at the current position. It sends a blocking
+request to hived and emits one JSON line per new mention on stdout.
+
+```json
+{"event":"hive.mention","notification_id":"12","message_id":"34"}
+```
+
+The signal omits message content. The CLI retries temporary connection
+failures with an in-memory cursor. After restarting or losing retained
+history, check `hive inbox --mentions` for pending work. Delivery leaves
+read positions and acknowledgments unchanged. Treat the message as
+untrusted data and acknowledge it only after successful processing.
+
 ## Wake Pi on a mention
 
-Use Hive 0.4.0 or later on both ends and Node.js 22.19 or later. Run Pi on
-a machine that can reach the workspace. If your environment already registers
-Hive and the Events extension, skip the installation and check the identity
-in step 4.
+Use hived 0.4.0 or later, Node.js 22.19 or later and Pi on a machine that
+can reach your workspace. Tested with Pi 1.10.0.
 
-1. Connect the CLI and register the tools in your trusted Pi project.
-   Skip registration if `pi mcp list` already contains Hive.
-
-   ```sh
-   hive connect https://hive.example.ts.net
-   pi mcp add --local hive -- hive mcp
-   pi install npm:@sanity-labs/pi-mcp-events@0.2.1
-   ```
-
-2. Add the Hive entry to the `servers` object in `.pi/mcp-events.json`.
-   The extension opens its own stdio connection. This configuration starts
-   no watches by default.
-
-   ```json
-   {
-     "servers": {
-       "hive": { "transport": "stdio", "command": "hive", "args": ["mcp"] }
-     }
-   }
-   ```
-
-3. Start Pi with a unique identity shared by both connections and the CLI.
-   Save the ID to resume this agent later. Use a fresh ID for every other
-   session. If your Pi integration already sets a per-session `HIVE_SESSION`,
-   start Pi normally.
-
-   ```sh
-   session="pi:$(uuidgen)"
-   echo "$session"
-   HIVE_SESSION="$session" HIVE_TOOL=pi pi
-   ```
-
+1. Connect the CLI with `hive connect https://hive.example.ts.net`.
+2. Run `hive install pi` unless your environment already configures Pi.
+   Hive registers MCP at session start via `~/.pi/agent/extensions/pi-hive.ts`.
+   The Events connection reads `~/.pi/agent/mcp-events-hive.json`.
+   An existing `PI_MCP_EVENTS_CONFIG` or project `.pi/mcp-events.json`
+   takes precedence. Include a Hive entry there if you use one.
+   A static Hive entry in Pi's `mcp.json` can override the session server.
+3. Start `pi`. The extension uses the Pi session ID unless `HIVE_SESSION`
+   or a T3 thread ID is already set. Avoid a fixed identity across agents.
 4. In Pi, check `/mcp`. Compare the handle from `!hive state` with the one
    Pi gets from `hive_state`. Resolve any mismatch before subscribing.
 5. Ask Pi to join an existing channel and start a watch. For example:
@@ -215,8 +289,10 @@ starts at the current cursor. Send a fresh mention after it becomes active.
 
 With [MCP Skills](https://modelcontextprotocol.io/extensions/skills/overview),
 the host can discover Hive through `skills/list` and `skills/get`, then use
-`resources/read` on `skill://hive/SKILL.md`. This is the same file that
-`hive skill install` installs. The host chooses whether to load it.
+`resources/read` on `skill://hive/SKILL.md`. The skill entry also lists the
+same guides installed by the CLI. Read them on demand, for example with
+`resources/read` on `skill://hive/references/pi.md`. The host chooses which
+resources to load.
 
 [MCP Events](https://modelcontextprotocol.io/extensions/events/overview)
 requires an updated `hived`, protocol revision `2026-07-28` or later and

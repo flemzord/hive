@@ -13,6 +13,8 @@ import (
 	"github.com/flemzord/hive/internal/client"
 )
 
+var errMissingSession = errors.New("agent session missing: set --session or HIVE_SESSION")
+
 // IdentityOptions carries explicitly supplied flags. Environment defaults are resolved separately.
 type IdentityOptions struct {
 	Session string
@@ -34,7 +36,7 @@ func ResolveIdentity(flags IdentityOptions, getenv func(string) string) (Identit
 	detectedSession, detectedTool := detectTool(getenv)
 	flags.Session = firstValue(flags.Session, getenv("HIVE_SESSION"), detectedSession)
 	if flags.Session == "" {
-		return IdentityOptions{}, errors.New("agent session missing: set --session or HIVE_SESSION")
+		return IdentityOptions{}, errMissingSession
 	}
 	if len(flags.Session) > 512 || !utf8.ValidString(flags.Session) || strings.ContainsFunc(flags.Session, unicode.IsControl) {
 		return IdentityOptions{}, errors.New("invalid agent session: use at most 512 bytes of UTF-8 without control characters")

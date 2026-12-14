@@ -41,22 +41,28 @@ func registerSkills(s *sdk.Server) {
 	entry := skillEntry{
 		URI:         skillURI,
 		Frontmatter: map[string]string{"name": "hive", "description": description},
-		Resources: []skillResource{{
-			URI:    skillURI,
-			Digest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(skill.Markdown))),
-			Size:   len(skill.Markdown),
-		}},
 	}
 	cache := sdk.Cacheable{CacheScope: "public"}
-	s.AddResource(&sdk.Resource{
-		URI: skillURI, Name: "hive", Description: description,
-		MIMEType: "text/markdown", Size: int64(len(skill.Markdown)),
-	}, func(context.Context, *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
-		return &sdk.ReadResourceResult{
-			Cacheable: cache,
-			Contents:  []*sdk.ResourceContents{{Text: skill.Markdown}},
-		}, nil
-	})
+	for _, file := range skill.Files() {
+		uri := "skill://hive/" + file.Path
+		entry.Resources = append(entry.Resources, skillResource{
+			URI:    uri,
+			Digest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(file.Text))),
+			Size:   len(file.Text),
+		})
+		resource := &sdk.Resource{
+			URI: uri, Name: file.Path, MIMEType: "text/markdown", Size: int64(len(file.Text)),
+		}
+		if uri == skillURI {
+			resource.Name, resource.Description = "hive", description
+		}
+		s.AddResource(resource, func(context.Context, *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+			return &sdk.ReadResourceResult{
+				Cacheable: cache,
+				Contents:  []*sdk.ResourceContents{{Text: file.Text}},
+			}, nil
+		})
+	}
 
 	if err := sdk.AddReceivingCustomMethod(s, "skills/list", func(_ context.Context, _ *sdk.ServerSession, p *sdk.ListResourcesParams) (*skillResult, error) {
 		if p != nil && p.Cursor != "" {

@@ -57,11 +57,12 @@ func New(version string, dial DialFunc) *cobra.Command {
 	flags.BoolVar(&a.identity.Human, "human", false, "Use the human identity")
 	flags.StringVar(&a.identity.DevUser, "dev-user", "", "Human login on an explicit local development server (HIVE_DEV_USER)")
 	root.AddCommand(
+		a.setupCommand("install"), a.setupCommand("doctor"), a.setupCommand("uninstall"),
 		a.connectCommand(), a.mcpCommand(version), skillCommand(),
 		a.action("state", "Show workspace state for this participant", cobra.NoArgs, op("state")),
 		a.action("join <channel>", "Join a public channel", cobra.ExactArgs(1), channelOp("join")),
 		a.action("leave <channel>", "Leave a channel", cobra.ExactArgs(1), channelOp("leave")),
-		a.postCommand(false), a.postCommand(true), a.readCommand(), a.watchCommand(), a.inboxCommand(), a.waitCommand(),
+		a.postCommand(false), a.postCommand(true), a.readCommand(), a.watchCommand(), a.eventsCommand(), a.inboxCommand(), a.waitCommand(),
 		a.action("ack <notification-id>", "Acknowledge a notification", cobra.ExactArgs(1), func(args []string) api.Request {
 			return api.Request{Op: "ack", Notification: args[0]}
 		}),
@@ -123,10 +124,23 @@ func (a *app) mcpCommand(version string) *cobra.Command {
 				defer conn.Close()
 			}
 			return hivemcp.Run(cmd.Context(), &sdk.StdioTransport{}, version, os.Getenv("HIVE_MCP_WEBHOOK_URL"), func(ctx context.Context, req api.Request) (api.Result, error) {
-				if setupErr != nil {
-					return api.Result{}, &api.Error{Code: "client_error", Message: setupErr.Error() + ". Configure Hive and restart this MCP server."}
+				if setupErr == nil {
+					return perform(ctx, conn, req)
 				}
-				return perform(ctx, conn, req)
+				// Bind only this tool call. A shared server must never reuse the
+				// previous caller's thread ID when the next call omits it.
+				if id := hivemcp.CodexThread(ctx); id != "" && errors.Is(setupErr, errMissingSession) {
+					bound := *a
+					bound.identity.Session = id
+					bound.identity.Tool = firstValue(a.identity.Tool, os.Getenv("HIVE_TOOL"), "codex")
+					client, err := bound.openConfigured()
+					if err != nil {
+						return api.Result{}, err
+					}
+					defer client.Close()
+					return perform(ctx, client, req)
+				}
+				return api.Result{}, &api.Error{Code: "client_error", Message: setupErr.Error() + ". Configure Hive and restart this MCP server."}
 			})
 		},
 	}
@@ -135,7 +149,7 @@ func (a *app) mcpCommand(version string) *cobra.Command {
 func skillCommand() *cobra.Command {
 	root := &cobra.Command{Use: "skill", Short: "Manage the bundled agent skill"}
 	var dir string
-	var force bool
+	var force, claudePlugin bool
 	install := &cobra.Command{
 		Use: "install", Short: "Install the bundled skill", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -145,8 +159,15 @@ func skillCommand() *cobra.Command {
 					return fmt.Errorf("locate home directory: %w", err)
 				}
 				dir = filepath.Join(home, ".agents", "skills")
+				if claudePlugin {
+					dir = filepath.Join(home, ".agents", "plugins")
+				}
 			}
-			path, err := InstallSkill(dir, force)
+			installBundle := InstallSkill
+			if claudePlugin {
+				installBundle = installClaudePlugin
+			}
+			path, err := installBundle(dir, force)
 			if err != nil {
 				return err
 			}
@@ -155,8 +176,9 @@ func skillCommand() *cobra.Command {
 			}{Path: path})
 		},
 	}
-	install.Flags().StringVar(&dir, "dir", "", "Skills directory (default: ~/.agents/skills)")
-	install.Flags().BoolVar(&force, "force", false, "Overwrite a different skill file")
+	install.Flags().StringVar(&dir, "dir", "", "Parent directory for the hive skill or plugin")
+	install.Flags().BoolVar(&claudePlugin, "claude-plugin", false, "Install the Claude Code plugin under ~/.agents/plugins instead of the shared skill")
+	install.Flags().BoolVar(&force, "force", false, "Replace modified files in the installed bundle")
 	root.AddCommand(install)
 	return root
 }

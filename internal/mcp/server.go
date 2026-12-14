@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/flemzord/hive/internal/api"
+	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -80,10 +81,24 @@ func register[In any](s *sdk.Server, call callFunc, name, op, description string
 	addTool(s, call, &sdk.Tool{Name: name, Description: description}, op, request)
 }
 
+type threadKey struct{}
+
+// CodexThread returns Codex's per-call identity when the stdio process
+// started before the host assigned a thread.
+func CodexThread(ctx context.Context) string {
+	id, _ := ctx.Value(threadKey{}).(string)
+	return id
+}
+
 func addTool[In any](s *sdk.Server, call callFunc, tool *sdk.Tool, op string, request func(In) api.Request) {
 	// The API accepts arbitrary JSON metadata, so only the envelope type is constrained here.
 	tool.OutputSchema = map[string]string{"type": "object"}
-	sdk.AddTool(s, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, api.Result, error) {
+	sdk.AddTool(s, tool, func(ctx context.Context, toolReq *sdk.CallToolRequest, in In) (*sdk.CallToolResult, api.Result, error) {
+		if init := toolReq.Session.InitializeParams(); init != nil && init.ClientInfo != nil && init.ClientInfo.Name == "codex-mcp-client" {
+			if id, ok := toolReq.Params.Meta["threadId"].(string); ok && len(id) == 36 && uuid.Validate(id) == nil {
+				ctx = context.WithValue(ctx, threadKey{}, id)
+			}
+		}
 		req := request(in)
 		req.Op = op
 		result, err := call(ctx, req)
