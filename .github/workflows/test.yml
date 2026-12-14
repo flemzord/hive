@@ -73,6 +73,8 @@ jobs:
         with:
           version: ${{ env.GORELEASER_VERSION }}
           args: release --snapshot --clean
+      - name: Verify archive contents and checksums
+        run: python3 scripts/check-archives.py
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -101,3 +103,31 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify published archive contents and checksums
+        run: python3 scripts/check-archives.py
+
+  homebrew:
+    if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
+    needs: release
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install the private release through a local tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          brew tap-new --no-git flemzord/tap
+          tap="$(brew --repository flemzord/tap)"
+          python3 scripts/homebrew.py "$GITHUB_REF_NAME" "$tap/Formula/hive.rb"
+          brew install flemzord/tap/hive
+      - name: Verify the installed CLI
+        run: |
+          brew test flemzord/tap/hive
+          test "$(hive --version)" = "hive ${GITHUB_REF_NAME#v}"
+          test ! -e "$(brew --prefix flemzord/tap/hive)/bin/hived"

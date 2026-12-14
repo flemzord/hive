@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+class Hive < Formula
+  # GitHub CLI handles authentication and redirects for private release assets.
+  class PrivateRelease < AbstractFileDownloadStrategy
+    def fetch(timeout: nil)
+      DownloadLock.new(temporary_path).with_lock do
+        unless cached_location.exist?
+          temporary_path.dirname.mkpath
+          system_command! "gh", args: [
+            "release", "download", "v#{version}", "--repo", "flemzord/hive",
+            "--pattern", File.basename(url), "--output", temporary_path.to_s, "--clobber"
+          ], timeout: timeout
+          temporary_path.rename(cached_location)
+        end
+        create_symlink_to_cached_download(cached_location)
+      end
+    rescue ErrorDuringExecution
+      odie "Install GitHub CLI, run gh auth login, and check access with gh repo view flemzord/hive."
+    end
+  end
+
+  desc "CLI and local MCP server for Hive messaging"
+  homepage "https://github.com/flemzord/hive"
+  version "@VERSION@"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/flemzord/hive/releases/download/v#{version}/hive_#{version}_darwin_arm64.tar.gz", using: PrivateRelease
+      sha256 "@darwin_arm64@"
+    end
+    on_intel do
+      url "https://github.com/flemzord/hive/releases/download/v#{version}/hive_#{version}_darwin_amd64.tar.gz", using: PrivateRelease
+      sha256 "@darwin_amd64@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/flemzord/hive/releases/download/v#{version}/hive_#{version}_linux_arm64.tar.gz", using: PrivateRelease
+      sha256 "@linux_arm64@"
+    end
+    on_intel do
+      url "https://github.com/flemzord/hive/releases/download/v#{version}/hive_#{version}_linux_amd64.tar.gz", using: PrivateRelease
+      sha256 "@linux_amd64@"
+    end
+  end
+
+  def install
+    bin.install "hive"
+  end
+
+  test do
+    assert_equal "hive #{version}", shell_output("#{bin}/hive --version").strip
+  end
+end

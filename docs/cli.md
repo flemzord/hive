@@ -1,7 +1,14 @@
 # Use Hive from the terminal or MCP
 
-Build `hive` with `go build ./cmd/hive` and put the binary on your `PATH`.
-On Windows, the binary is `hive.exe`.
+Follow the [Homebrew installation instructions](../README.md#install-the-cli-with-homebrew)
+on macOS and Linux, or put the client from a release archive on your `PATH`.
+On Windows, the binary is `hive.exe`. To install from a checkout, run
+`go install ./cmd/hive` at the repository root and add your Go binary directory
+to `PATH`.
+
+If Homebrew cannot download the archive, run `gh repo view flemzord/hive`
+to check access. Use `gh auth switch` if another account owns the session.
+GitHub supplies the installation files. Tailscale identifies you in Hive.
 
 1. With Tailscale connected, run `hive connect https://hive.example.ts.net`.
    Replace the example address with your workspace URL. `connect` checks

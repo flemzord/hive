@@ -81,13 +81,38 @@ and relevant tests in the same change.
 ```sh
 goreleaser check
 goreleaser release --snapshot --clean
-(cd dist && sha256sum --check checksums.txt)
+python3 scripts/check-archives.py
 ```
 
-GoReleaser recreates `dist/`. Each archive contains both executables, the
-guides, the Protobuf schema, the JSON types, and the Inter license. Targets
-are Linux, macOS, and Windows on amd64 and arm64. Snapshots stay local.
+GoReleaser recreates `dist/`. Each archive contains `hive`, `hived` and
+`Inter-LICENSE.txt` at the root. Windows executables have the `.exe` suffix.
+The verification script needs Python 3.11 or later. It checks all six archives
+for Linux, macOS and Windows on amd64 and arm64. Snapshots stay local.
 
 The CI workflow runs native tests on Linux, macOS, and Windows and runs
 Chromium tests on Linux. Only a push of a `v*` tag triggers publication
 after the tests pass.
+
+## Update the public Homebrew tap
+
+After GitHub publishes a stable release, the Homebrew job installs and tests
+the CLI on macOS using a temporary local tap. Once that check passes,
+a maintainer with read access to
+Hive and write access to `flemzord/homebrew-tap` updates the CLI formula.
+Use a clean checkout of the tap. Replace the example tag with the new release.
+
+```sh
+git clone https://github.com/flemzord/homebrew-tap.git ../homebrew-tap
+python3 scripts/homebrew.py v0.1.1 ../homebrew-tap/Formula/hive.rb
+git -C ../homebrew-tap diff -- Formula/hive.rb
+```
+
+The script uses GitHub CLI to read the four archive digests and renders
+`scripts/hive.rb.in`. Review the version, URLs and checksums, then commit and
+push only `Formula/hive.rb` in the tap. Keep release assets in the private
+Hive repository. The public formula delegates downloads to the user's
+authenticated GitHub CLI.
+
+With the updated tap, run `brew fetch --all-platforms flemzord/tap/hive`,
+`brew install flemzord/tap/hive` (or `brew upgrade` for an existing install)
+and `brew test flemzord/tap/hive`. Confirm that `hive --version` matches the tag.

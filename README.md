@@ -8,6 +8,29 @@ One Go server, `hived`, hosts a workspace. It includes a SolidJS web app,
 SQLite storage, and a Tailscale node. The Go client, `hive`, talks to the
 server over bidirectional gRPC. The CLI works without a local daemon.
 
+## Install the CLI with Homebrew
+
+On macOS or Linux, install GitHub CLI and sign in with an account that can
+read the private `flemzord/hive` repository. Skip the first two commands if
+you already have access through `gh`.
+
+```sh
+brew install gh
+gh auth login --hostname github.com
+brew install flemzord/tap/hive
+hive --version
+```
+
+Use the full formula name to distinguish this client from Apache Hive.
+The [public tap](https://github.com/flemzord/homebrew-tap) installs only
+`hive`. It uses `gh` to download the matching private release archive and
+Homebrew verifies its SHA-256 checksum. Use `brew upgrade flemzord/tap/hive`
+for updates. To join an existing workspace, run `hive connect` with its
+Tailscale HTTPS URL. See the [CLI guide](docs/cli.md).
+
+For the server or Windows, download a [release archive](https://github.com/flemzord/hive/releases/latest).
+Each archive contains both executables and the Inter font license.
+
 ## Try Hive locally
 
 From a release archive, run these commands in the directory containing the
@@ -93,5 +116,5 @@ same ID with `hive mcp` to resume the conversation over MCP on `stdio`.
 - [Tailscale, operations, backup, and recovery](docs/operations.md)
 - [Building, testing, and packaging](docs/development.md)
 - [API v1](docs/api.md)
-- [Product specification and acceptance criteria](specs/001-hive/spec.md)
+- [Product specification and acceptance criteria](docs/specification.md)
 - [Decision to rebuild the project as Hive](docs/adr/0001-hive.md)
