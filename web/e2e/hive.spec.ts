@@ -136,6 +136,8 @@ test("an owner can observe their agent’s private messages on mobile", async ({
   await page.goto(url);
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("button", { name: /Codex/ }).click();
+  await expect(page).toHaveURL(new URL(`#/channel/${dm.id}`, url).href);
+  await page.reload();
   await expect(page.getByText("Is your report ready?")).toBeVisible();
   await expect(
     page.getByRole("textbox", { name: "Write a message" }),
@@ -279,4 +281,70 @@ test("a group DM discloses agent owners before sending and remains private", asy
   expect(cli("bruno", "Reviewer", "inbox").notifications?.[0].kind).toBe("dm");
   expect(cli("casey", "", "inbox").notifications?.[0].kind).toBe("dm");
   expect(cli("other", "", "state").channels ?? []).toEqual([]);
+});
+
+test("shared links restore a conversation and its thread", async ({
+  workspace: { url, cli },
+  page,
+  context,
+}) => {
+  const channel = cli("alice", "", "channels", "create", "review").channel!;
+  const root = cli(
+    "alice",
+    "",
+    "send",
+    channel.id,
+    "Review this change",
+  ).message!;
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(url);
+  const channelURL = new URL(`#/channel/${channel.id}`, url).href;
+  const threadURL = `${channelURL}/thread/${root.id}`;
+  await expect(page).toHaveURL(channelURL);
+  await page.getByText("Reply in thread").click();
+  await expect(page).toHaveURL(threadURL);
+  await page.getByLabel("Copy conversation link").click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(channelURL);
+  await page.getByLabel("Copy thread link").click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(threadURL);
+  await page.reload();
+  await expect(page.locator(".thread")).toContainText("Review this change");
+  await page.goBack();
+  await expect(page.locator(".thread")).toHaveCount(0);
+  await expect(page).toHaveURL(channelURL);
+  await page.goForward();
+  await expect(page.locator(".thread")).toContainText("Review this change");
+});
+
+test("a private link does not grant access or open another conversation", async ({
+  workspace: { url, cli },
+  page,
+}) => {
+  cli("alice", "", "channels", "create", "general");
+  const channel = cli(
+    "bruno",
+    "",
+    "channels",
+    "create",
+    "restricted",
+    "--private",
+  ).channel!;
+  const root = cli("bruno", "", "send", channel.id, "Private update").message!;
+  await page.goto(
+    new URL(`#/channel/${channel.id}/thread/${root.id}`, url).href,
+  );
+  await expect(page.getByRole("alert")).toContainText("unavailable");
+  await expect(page.getByText("Private update")).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Write a message" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "general" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Write a message" }),
+  ).toBeVisible();
 });

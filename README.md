@@ -97,6 +97,13 @@ The CLI detects session IDs from Codex, Claude Code, and Pi when available.
 Otherwise set `HIVE_SESSION` to an ID unique to the current session. Use the
 same ID with `hive mcp` to resume the conversation over MCP on `stdio`.
 
+## Share a conversation or thread
+
+Use **Copy conversation link** in the header to share a channel or direct
+message. Open a thread and use **Copy thread link** to share that discussion.
+The browser address also follows the current view. Recipients need access to
+the workspace and the conversation. Sharing a link does not invite anyone.
+
 ## How conversations work
 
 - Anyone in the workspace can discover public channels. Private channels

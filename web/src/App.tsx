@@ -42,13 +42,15 @@ import { Composer } from "./Composer";
 import { InboxView } from "./InboxView";
 import { PeopleView } from "./PeopleView";
 
-type View = "conversation" | "inbox" | "agents" | "settings";
+import { channelHash, parseHash, type Destination } from "./navigation";
+import { CopyLink } from "./CopyLink";
+
 type Dialog =
   "channel" | "dm" | "members" | "channel-settings" | "quick" | null;
 export default function App() {
   const [state, setState] = createSignal<Result>({});
   const [selected, setSelected] = createSignal("");
-  const [view, setView] = createSignal<View>("conversation");
+  const [view, setView] = createSignal<Destination["view"]>("conversation");
   // Merge by message ID to retain focus, text selection and expanded metadata
   // when a server event refreshes the same page of history.
   const [messages, setMessages] = createStore<Message[]>([]);
@@ -63,6 +65,7 @@ export default function App() {
   const [connected, setConnected] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   let historyPanel: HTMLDivElement | undefined;
+  let initialized = false;
   let readGeneration = 0;
   let stateGeneration = 0;
   let threadGeneration = 0;
@@ -98,19 +101,11 @@ export default function App() {
       const result = await action({ op: "state" });
       if (generation !== stateGeneration) return;
       setState(result);
-      if (
-        selected() &&
-        !(result.channels || []).some((c) => c.id === selected())
-      ) {
-        clearSelection();
-        if (dialog() === "channel-settings" || dialog() === "members")
-          closeDialog();
-      }
-      if (!selected()) {
-        const first = (result.channels || []).find(
-          (c) => !c.archived && (c.members || []).includes(result.me?.id || ""),
-        );
-        if (first) setSelected(first.id);
+      if (!initialized || (selected() && !channel())) {
+        initialized = true;
+        restoreLocation();
+      } else if (!location.hash && !selected()) {
+        selectDefault();
       }
       setLoading(false);
     } catch (e) {
@@ -161,8 +156,8 @@ export default function App() {
     } catch (e) {
       if (generation === readGeneration) {
         setMessages(reconcile([]));
-        setThread(undefined);
-        setThreadMessages(reconcile([]));
+        resetThread();
+        if (selected()) history.replaceState(null, "", channelHash(selected()));
         setError((e as Error).message);
       }
     }
@@ -183,23 +178,63 @@ export default function App() {
       setBusy(false);
     }
   }
-  function clearSelection() {
-    ++readGeneration;
+  function resetThread() {
     ++threadGeneration;
-    setSelected("");
-    setMessages(reconcile([]));
-    setHasOlder(false);
     setThread(undefined);
     setThreadMessages(reconcile([]));
     setThreadMore(false);
   }
-  function selectChannel(id: string) {
-    if (id !== selected()) clearSelection();
-    setSelected(id);
+  function showChannel(id: string, root?: string) {
+    if (id !== selected()) {
+      ++readGeneration;
+      setMessages(reconcile([]));
+      setHasOlder(false);
+      setSelected(id);
+    }
+    resetThread();
     setView("conversation");
-    ++threadGeneration;
-    setThread(undefined);
+    if (root) {
+      setThread(messages.find((m) => m.id === root));
+      void openThread(id, root);
+    }
+  }
+  function navigate(hash: string, replace = false) {
+    if (location.hash !== hash)
+      history[replace ? "replaceState" : "pushState"](null, "", hash);
+    restoreLocation();
+  }
+  function selectDefault() {
+    const first = channels().find(
+      (c) => !c.archived && c.members?.includes(state().me?.id || ""),
+    );
+    if (first) history.replaceState(null, "", channelHash(first.id));
+    showChannel(first?.id || "");
+  }
+  function deselect() {
+    history.replaceState(null, "", location.pathname + location.search);
+    showChannel("");
+  }
+  function restoreLocation() {
+    closeDialog();
     setMobile(false);
+    if (!initialized) return;
+    if (!location.hash) return selectDefault();
+    const route = parseHash(location.hash);
+    if (route && route.view !== "conversation") {
+      showChannel("");
+      setView(route.view);
+    } else if (route && channels().some((c) => c.id === route.channel)) {
+      showChannel(route.channel, route.thread);
+    } else {
+      showChannel("");
+      setError("This conversation is unavailable or you don't have access.");
+    }
+  }
+  function selectChannel(id: string, root?: string) {
+    navigate(channelHash(id, root));
+  }
+  function closeThread(replace = false) {
+    if (selected()) navigate(channelHash(selected()), replace);
   }
   async function openThread(channelId: string, rootId: string) {
     const generation = ++threadGeneration;
@@ -241,8 +276,7 @@ export default function App() {
       setThread(root);
     } catch (e) {
       if (selected() !== channelId || generation !== threadGeneration) return;
-      setThread(undefined);
-      setThreadMessages(reconcile([]));
+      closeThread(true);
       setError((e as Error).message);
     }
   }
@@ -307,6 +341,8 @@ export default function App() {
     }),
   );
   onMount(() => {
+    window.addEventListener("hashchange", restoreLocation);
+    onCleanup(() => window.removeEventListener("hashchange", restoreLocation));
     void refresh();
     const source = new EventSource("/api/v1/events");
     source.onopen = () => {
@@ -357,8 +393,7 @@ export default function App() {
           setMobile(false);
           return;
         }
-        ++threadGeneration;
-        setThread(undefined);
+        if (thread()) closeThread();
       }
     };
     window.addEventListener("keydown", key);
@@ -399,7 +434,12 @@ export default function App() {
   }
   async function createConversation(request: Request) {
     await run(request, (result) => {
-      if (result.channel) selectChannel(result.channel.id);
+      if (result.channel) {
+        const created = result.channel;
+        if (!channels().some((c) => c.id === created.id))
+          setState({ ...state(), channels: [...channels(), created] });
+        selectChannel(created.id);
+      }
       closeDialog();
     });
   }
@@ -432,10 +472,7 @@ export default function App() {
           </button>
           <button
             class={"nav-button " + (view() === "inbox" ? "active" : "")}
-            onClick={() => {
-              setView("inbox");
-              setMobile(false);
-            }}
+            onClick={() => navigate("#/inbox")}
           >
             <Inbox size={17} />
             <span>Inbox</span>
@@ -445,10 +482,7 @@ export default function App() {
           </button>
           <button
             class={"nav-button " + (view() === "agents" ? "active" : "")}
-            onClick={() => {
-              setView("agents");
-              setMobile(false);
-            }}
+            onClick={() => navigate("#/agents")}
           >
             <Users size={17} />
             <span>Agents and members</span>
@@ -512,10 +546,7 @@ export default function App() {
         </div>
         <button
           class={"nav-button " + (view() === "settings" ? "active" : "")}
-          onClick={() => {
-            setView("settings");
-            setMobile(false);
-          }}
+          onClick={() => navigate("#/settings")}
         >
           <Settings size={17} />
           <span>Settings</span>
@@ -589,6 +620,11 @@ export default function App() {
                 </p>
               </div>
               <div class="spacer" />
+              <CopyLink
+                hash={channelHash(selected())}
+                label="Copy conversation link"
+                onError={setError}
+              />
               <button
                 class="icon-button"
                 title="Members"
@@ -734,10 +770,9 @@ export default function App() {
                               canReply={writable()}
                               person={person}
                               replies={replies}
-                              open={(message) => {
-                                setThread(message);
-                                void openThread(selected(), message.id);
-                              }}
+                              open={(message) =>
+                                selectChannel(selected(), message.id)
+                              }
                             />
                           )}
                         </For>
@@ -771,13 +806,15 @@ export default function App() {
                     <aside class="thread">
                       <div class="panel-head">
                         <strong>Thread</strong>
+                        <CopyLink
+                          hash={channelHash(selected(), t().id)}
+                          label="Copy thread link"
+                          onError={setError}
+                        />
                         <button
                           class="icon-button"
                           aria-label="Close thread"
-                          onClick={() => {
-                            ++threadGeneration;
-                            setThread(undefined);
-                          }}
+                          onClick={() => closeThread()}
                         >
                           <X size={18} />
                         </button>
@@ -835,7 +872,6 @@ export default function App() {
                   state={state()}
                   person={person}
                   selectChannel={selectChannel}
-                  openThread={openThread}
                   run={run}
                 />
               </Show>
@@ -940,7 +976,7 @@ export default function App() {
                   busy={busy()}
                   run={run}
                   close={closeDialog}
-                  deselect={clearSelection}
+                  deselect={deselect}
                 />
               )}
             </Show>

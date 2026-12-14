@@ -6,8 +6,7 @@ import { displayTime } from "./format";
 export function InboxView(props: {
   state: Result;
   person: (id: string) => Participant | undefined;
-  selectChannel: (id: string) => void;
-  openThread: (channel: string, root: string) => Promise<void>;
+  selectChannel: (channel: string, root: string) => void;
   run: (request: Request) => Promise<boolean>;
 }) {
   return (
@@ -45,8 +44,7 @@ export function InboxView(props: {
                 <button
                   class="button"
                   onClick={() => {
-                    props.selectChannel(n.message.channel_id);
-                    void props.openThread(
+                    props.selectChannel(
                       n.message.channel_id,
                       n.message.thread || n.message.id,
                     );

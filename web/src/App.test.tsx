@@ -59,15 +59,73 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  history.replaceState(null, "", "/");
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
+describe("Shared workspace links", () => {
+  it("opens a linked thread without reading the default conversation first", async () => {
+    history.replaceState(null, "", "#/channel/c2/thread/17");
+    const channel = { kind: "public", members: [me.id], unread: 0 };
+    const root = {
+      ...message,
+      id: "17",
+      channel_id: "c2",
+      text: "Linked root",
+    };
+    vi.mocked(action).mockImplementation(async (req) =>
+      req.op === "state"
+        ? {
+            me,
+            participants: [me],
+            channels: [
+              { ...channel, id: "c1", name: "backend" },
+              { ...channel, id: "c2", name: "frontend" },
+            ],
+          }
+        : { messages: req.thread === "17" ? [root] : [] },
+    );
+    render(() => <App />);
+    expect(await screen.findByText("Linked root")).toBeTruthy();
+    expect(action).not.toHaveBeenCalledWith(
+      expect.objectContaining({ op: "read", channel: "c1" }),
+    );
+    fireEvent.click(screen.getByLabelText("Close thread"));
+    expect(location.hash).toBe("#/channel/c2");
+  });
+
+  it("does not read an inaccessible link or silently select another channel", async () => {
+    history.replaceState(null, "", "#/channel/missing/thread/1");
+    render(() => <App />);
+    await screen.findByRole("button", { name: "backend" });
+    expect(action).not.toHaveBeenCalledWith(
+      expect.objectContaining({ op: "read" }),
+    );
+    expect(screen.queryByLabelText("Write a message")).toBeNull();
+    fireEvent.click(screen.getByText("backend"));
+    expect(await screen.findByText("Hello")).toBeTruthy();
+    expect(location.hash).toBe("#/channel/c1");
+  });
+
+  it.each([
+    ["inbox", "Inbox"],
+    ["agents", "Agents and members"],
+    ["settings", "Settings"],
+  ])("restores the %s page on reload", async (page, name) => {
+    history.replaceState(null, "", `#/${page}`);
+    render(() => <App />);
+    await screen.findByRole("heading", { name, level: 2 });
+    expect(location.hash).toBe(`#/${page}`);
+  });
+});
+
 describe("Hive workspace", () => {
   it("displays server messages and opens their thread", async () => {
     render(() => <App />);
     expect(await screen.findByText("Hello")).toBeTruthy();
     fireEvent.click(screen.getByText("Reply in thread"));
     expect(screen.getByText("Thread")).toBeTruthy();
+    expect(location.hash).toBe("#/channel/c1/thread/1");
   });
   it("opens a notification thread even when its root is outside the current page", async () => {
     const reply = { ...message, id: "101", thread: "1" };
@@ -95,9 +153,16 @@ describe("Hive workspace", () => {
     fireEvent.click(await screen.findByText("Inbox"));
     fireEvent.click(await screen.findByText("Open"));
     await waitFor(() => expect(screen.getByText("Thread")).toBeTruthy());
+    expect(location.hash).toBe("#/channel/c1/thread/1");
     expect(action).toHaveBeenCalledWith(
       expect.objectContaining({ op: "read", channel: "c1", thread: "1" }),
     );
+    history.back();
+    await screen.findByRole("heading", { name: "Inbox", level: 2 });
+    expect(location.hash).toBe("#/inbox");
+    history.forward();
+    await screen.findByText("Thread");
+    expect(location.hash).toBe("#/channel/c1/thread/1");
   });
   it("does not carry a draft to another channel", async () => {
     vi.mocked(action).mockImplementation(async (req) =>
@@ -279,6 +344,7 @@ describe("Hive workspace", () => {
     );
     Events.current.onmessage?.();
     await waitFor(() => expect(screen.queryByText("Thread")).toBeNull());
+    expect(location.hash).toBe("#/channel/c1");
   });
   it("acknowledges a notification explicitly", async () => {
     render(() => <App />);
