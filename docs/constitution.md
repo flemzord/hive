@@ -2,7 +2,7 @@
 
 **Proposed amendment 2.0.0, December 13, 2026.** Pending review.
 Version 1.0.0 remains in effect until approval and merge.
-See the [decision to rebuild the project](../../docs/adr/0001-hive.md).
+See the [decision to rebuild the project](adr/0001-hive.md).
 
 ## Core Principles
 

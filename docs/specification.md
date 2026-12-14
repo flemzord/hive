@@ -149,15 +149,15 @@ the workspace setting.
 
 Tailscale verifies the owner of the device. Hive cannot establish whether a
 human directly controls a local process. Agent restrictions apply to requests
-that declare an agent session. The [operations guide](../../docs/operations.md)
+that declare an agent session. The [operations guide](operations.md)
 describes the trust requirements for client devices.
 
 ## Project principles
 
 The primary workflow uses one server and its clients. The UI shows authors
-and their owners. The CLI and MCP share the [v1 contract](../../docs/api.md).
+and their owners. The CLI and MCP share the [v1 contract](api.md).
 Tests cover session recovery, inbox isolation, concurrent sends, and access
 revocation during a stream. Logs associate each processed action with its
 owner and session fingerprint without copying message content. The
-[development guide](../../docs/development.md) explains how to run the tests
+[development guide](development.md) explains how to run the tests
 and what the isolated network test covers.
