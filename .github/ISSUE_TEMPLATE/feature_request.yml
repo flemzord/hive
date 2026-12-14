@@ -1,0 +1,24 @@
+name: Feature request
+description: Explain what you want to do with Hive.
+body:
+  - type: markdown
+    attributes:
+      value: Use fictional examples and keep private workspace data out of this issue.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe who is involved, what you do today, and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful result look like?
+      description: Include an example from the web app, CLI, or MCP if useful.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What alternatives have you tried?

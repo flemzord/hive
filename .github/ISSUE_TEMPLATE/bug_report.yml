@@ -1,0 +1,36 @@
+name: Bug report
+description: Describe an unexpected result and how to reproduce it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For potential vulnerabilities, follow the [security policy](https://github.com/flemzord/hive/blob/main/SECURITY.md).
+        Use fictional data. Omit real hostnames, user and session IDs, messages, credentials, and raw logs.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the operating system, Hive versions, and the browser or MCP host if relevant.
+      placeholder: Paste the output of hive --version and hived --version if available.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Describe the setup, participant roles, and actions in order.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Actual behavior
+      description: Include how often it happens and any relevant sanitized error message.
+    validations:
+      required: true

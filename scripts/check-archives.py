@@ -6,11 +6,16 @@ import tarfile
 import zipfile
 from pathlib import Path
 
+from notices import notices
+
 root = Path(__file__).resolve().parents[1]
 dist = root / "dist"
 version = json.loads((dist / "metadata.json").read_text())["version"]
-license_name = "Inter-LICENSE.txt"
-license_text = (root / "web/static" / license_name).read_bytes()
+documents = {
+    "LICENSE": (root / "LICENSE").read_bytes(),
+    "Inter-LICENSE.txt": (root / "web/static/Inter-LICENSE.txt").read_bytes(),
+    "THIRD-PARTY-NOTICES.txt": notices(),
+}
 
 archives = {
     f"hive_{version}_{system}_{arch}.{extension}"
@@ -30,16 +35,17 @@ for name in sorted(archives):
 
     if path.suffix == ".zip":
         with zipfile.ZipFile(path) as archive:
-            if sorted(archive.namelist()) != [license_name, "hive.exe", "hived.exe"]:
+            if sorted(archive.namelist()) != sorted([*documents, "hive.exe", "hived.exe"]):
                 raise SystemExit(f"{name}: unexpected contents {archive.namelist()}")
-            bundled_license = archive.read(license_name)
+            bundled = {key: archive.read(key) for key in documents}
     else:
         with tarfile.open(path, "r:gz") as archive:
-            if sorted(archive.getnames()) != [license_name, "hive", "hived"]:
+            if sorted(archive.getnames()) != sorted([*documents, "hive", "hived"]):
                 raise SystemExit(f"{name}: unexpected contents {archive.getnames()}")
-            bundled_license = archive.extractfile(license_name).read()
-    if bundled_license != license_text:
-        raise SystemExit(f"{name}: incorrect {license_name}")
+            bundled = {key: archive.extractfile(key).read() for key in documents}
+    for key, expected in documents.items():
+        if bundled[key] != expected:
+            raise SystemExit(f"{name}: incorrect {key}")
 
 if sorted((dist / "checksums.txt").read_text().splitlines()) != sorted(checksums):
     raise SystemExit("checksums.txt does not match the six release archives")

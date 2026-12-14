@@ -6,7 +6,7 @@ On Windows, the binary is `hive.exe`. To install from a checkout, run
 `go install ./cmd/hive` at the repository root and add your Go binary directory
 to `PATH`.
 
-If Homebrew cannot download the archive, run `gh repo view flemzord/hive`
+For a private release, run `gh repo view flemzord/hive`
 to check access. Use `gh auth switch` if another account owns the session.
 GitHub supplies the installation files. Tailscale identifies you in Hive.
 

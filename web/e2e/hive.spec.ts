@@ -265,6 +265,10 @@ test("a group DM discloses agent owners before sending and remains private", asy
   await dialog.getByRole("button", { name: "Open conversation" }).click();
   const composer = page.getByRole("textbox", { name: "Write a message" });
   await composer.fill("Ready to review the plan?");
+  // The composer appears while the new conversation is still refreshing.
+  await expect(
+    page.getByRole("button", { name: "Send message" }),
+  ).toBeEnabled();
   await composer.press("Control+Enter");
   await expect(page.getByText("Ready to review the plan?")).toBeVisible();
   const dm = cli("bruno", "", "state").channels!.find(

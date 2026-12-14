@@ -9,6 +9,7 @@ before:
   hooks:
     - npm --prefix web ci
     - npm --prefix web run build
+    - python3 scripts/notices.py
 
 builds:
   - id: hive
@@ -37,6 +38,9 @@ archives:
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
+      - src: LICENSE
+      - src: bin/THIRD-PARTY-NOTICES.txt
+        strip_parent: true
       - src: web/static/Inter-LICENSE.txt
         strip_parent: true
 

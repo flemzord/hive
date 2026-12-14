@@ -1,7 +1,7 @@
 # Developing Hive
 
 The repository builds two programs, `hive` and `hived`. The pinned Nix shell
-provides Go 1.27.4, Node.js 24 with npm, Protobuf, SQLite, and GoReleaser 2.20.1.
+provides Go 1.27.4, Node.js 24 with npm, Protobuf, SQLite, Python 3 and GoReleaser 2.20.1.
 Hive uses the Go version required by `tailscale.com`. The compiled server
 runs without Node.js.
 
@@ -44,6 +44,7 @@ build temporary binaries. Playwright uses the programs in `bin/` from step 3.
 ```sh
 go test -race -count=1 -tags=integration ./...
 go vet -tags=integration ./...
+python3 -B scripts/test_homebrew.py
 npm --prefix web test
 (cd web && npx playwright install chromium)
 npm --prefix web run test:e2e
@@ -79,13 +80,16 @@ and relevant tests in the same change.
 ## Package a local snapshot
 
 ```sh
+python3 -m unittest discover -s scripts
 goreleaser check
 goreleaser release --snapshot --clean
 python3 scripts/check-archives.py
 ```
 
-GoReleaser recreates `dist/`. Each archive contains `hive`, `hived` and
-`Inter-LICENSE.txt` at the root. Windows executables have the `.exe` suffix.
+GoReleaser recreates `dist/` and runs `scripts/notices.py` to collect
+dependency notices. Each archive contains `hive`, `hived`, `LICENSE`,
+`THIRD-PARTY-NOTICES.txt` and `Inter-LICENSE.txt` at the root.
+Windows executables have the `.exe` suffix.
 The verification script needs Python 3.11 or later. It checks all six archives
 for Linux, macOS and Windows on amd64 and arm64. Snapshots stay local.
 
@@ -97,22 +101,29 @@ after the tests pass.
 
 After GitHub publishes a stable release, the Homebrew job installs and tests
 the CLI on macOS using a temporary local tap. To verify a formula change
-against an existing release, run `gh workflow run homebrew.yml -f tag=v0.1.1`
+against an existing release, run `gh workflow run homebrew.yml -f tag=v0.1.2`
 from the repository root. Once that check passes, a maintainer with read
 access to Hive and write access to `flemzord/homebrew-tap` updates the formula.
 Use a clean checkout of the tap. Replace the example tag with the new release.
 
 ```sh
 git clone https://github.com/flemzord/homebrew-tap.git ../homebrew-tap
-python3 scripts/homebrew.py v0.1.1 ../homebrew-tap/Formula/hive.rb
+python3 scripts/homebrew.py v0.1.2 ../homebrew-tap/Formula/hive.rb
 git -C ../homebrew-tap diff -- Formula/hive.rb
 ```
 
-The script uses GitHub CLI to read the four archive digests and renders
-`scripts/hive.rb.in`. Review the version, URLs and checksums, then commit and
-push only `Formula/hive.rb` in the tap. Keep release assets in the private
-Hive repository. The public formula delegates downloads to the user's
-authenticated GitHub CLI.
+The maintainer needs GitHub CLI to generate the formula. The script reads
+the four archive digests, the repository visibility and the tagged source
+tree. Releases through v0.1.2 predate the Apache license and bundled notices.
+Review the version, URLs, license and checksums, then commit and push only
+`Formula/hive.rb` in the tap.
+
+The script selects the download method when it generates the formula.
+While Hive is private, users need an authenticated GitHub CLI with read
+access. **After making Hive public, regenerate and publish the formula**
+even if the release tag stays the same. Homebrew will then fetch the public
+archives directly without GitHub CLI or a sign-in. Verify that the formula
+no longer contains `PrivateRelease`.
 
 With the updated tap, run `brew install flemzord/tap/hive` (or
 `brew upgrade flemzord/tap/hive` for an existing install). Then run
