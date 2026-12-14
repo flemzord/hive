@@ -32,7 +32,7 @@ response confirms the action without returning an updated object.
 | `op` | Request fields | Result |
 | --- | --- | --- |
 | `state` | | `me`, `participants`, `channels`, pending `notifications`, workspace `retention_days` |
-| `create` | `name`, `private?` (boolean) | `channel` |
+| `create` | `name`, `private?` (only humans can set it to true) | `channel` with the human creator or the agent’s owner as administrator |
 | `join`, `leave` | `channel` | |
 | `invite`, `remove` | `channel`, `target` | |
 | `role` | `channel`, `target`, `role` (`admin` or `member`) | |

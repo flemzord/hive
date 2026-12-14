@@ -113,8 +113,23 @@ func TestDMPurposeAndDelegation(t *testing.T) {
 	bruno.allowRead(c.ID)
 	alice.denyPost(c.ID)
 	root.denyRead(c.ID)
-	a.deny(api.Request{Op: "create", Name: "no"})
+	a.deny(api.Request{Op: "create", Name: "no", Private: true})
 	a.deny(api.Request{Op: "archive_agent", Target: b.id})
+}
+
+func TestAgentCreatesPublicChannel(t *testing.T) {
+	f := fixture(t)
+	agent := f.agent("alice", "review")
+	ch := agent.do(api.Request{Op: "create", Name: "ledger-pr-2763-review"}).Channel
+	owner := f.human("alice")
+	if ch.Kind != "public" || len(ch.Members) != 2 || len(ch.Admins) != 1 || ch.Admins[0] != owner.id {
+		t.Fatalf("unexpected channel: %+v", ch)
+	}
+	f.restart()
+	agent.post(ch.ID, "", "Ready for review")
+	owner.post(ch.ID, "", "Thanks")
+	agent.deny(api.Request{Op: "archive", Channel: ch.ID})
+	owner.do(api.Request{Op: "archive", Channel: ch.ID})
 }
 
 func TestPresenceConnectionsAndArchive(t *testing.T) {

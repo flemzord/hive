@@ -184,10 +184,10 @@ func (a *app) channelsCommand() *cobra.Command {
 	}
 	root := &cobra.Command{Use: "channels", Short: "List and manage channels", Args: cobra.NoArgs, RunE: list}
 	var private bool
-	create := a.action("create <name>", "Create a public or private channel", cobra.ExactArgs(1), func(args []string) api.Request {
+	create := a.action("create <name>", "Create a public channel or, as a human, a private channel", cobra.ExactArgs(1), func(args []string) api.Request {
 		return api.Request{Op: "create", Name: channelID(args[0]), Private: private}
 	})
-	create.Flags().BoolVar(&private, "private", false, "Create a private channel")
+	create.Flags().BoolVar(&private, "private", false, "Create a private channel (humans only)")
 	root.AddCommand(
 		&cobra.Command{Use: "list", Short: "List accessible channels", Args: cobra.NoArgs, RunE: list},
 		create,

@@ -144,8 +144,12 @@ func (c *command) add(conversation, participant string, admin bool) error {
 }
 func (c *command) create(r api.Request) (api.Channel, error) {
 	var v api.Channel
+	adminID := c.actor.id
 	if c.actor.owner != "" {
-		return v, forbidden()
+		if r.Private {
+			return v, fail("forbidden", "only humans can create private channels")
+		}
+		adminID = c.actor.owner
 	}
 	name := strings.TrimPrefix(strings.TrimSpace(r.Name), "#")
 	if !channelName.MatchString(name) {
@@ -166,8 +170,13 @@ func (c *command) create(r api.Request) (api.Channel, error) {
 	if err := c.exec("INSERT INTO conversations(id,kind,name,creator) VALUES(?,?,?,?)", id, kind, name, c.actor.id); err != nil {
 		return v, err
 	}
-	if err := c.add(id, c.actor.id, true); err != nil {
+	if err := c.add(id, adminID, true); err != nil {
 		return v, err
+	}
+	if c.actor.owner != "" {
+		if err := c.add(id, c.actor.id, false); err != nil {
+			return v, err
+		}
 	}
 	ch, err := c.conversation(id)
 	if err != nil {

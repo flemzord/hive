@@ -52,7 +52,7 @@ func New(version string, call func(context.Context, api.Request) (api.Result, er
 	register(s, call, "hive_archive_agent", "archive_agent", "Archive an agent you are allowed to manage.", func(in targetInput) api.Request {
 		return api.Request{Target: in.Target}
 	})
-	register(s, call, "hive_channel_create", "create", "Create a public or private channel as a human.", func(in createInput) api.Request {
+	register(s, call, "hive_channel_create", "create", "Create a public channel. The agent joins as a member and its human owner becomes administrator. Only humans can create private channels.", func(in createInput) api.Request {
 		return api.Request{Name: in.Name, Private: in.Private}
 	})
 	register(s, call, "hive_channel_invite", "invite", "Add a participant to a channel you manage.", channelTargetInput.request)
