@@ -93,14 +93,18 @@ Windows executables have the `.exe` suffix.
 The verification script needs Python 3.11 or later. It checks all six archives
 for Linux, macOS and Windows on amd64 and arm64. Snapshots stay local.
 
-The CI workflow runs native tests on Linux, macOS, and Windows and runs
-Chromium tests on Linux. Only a push of a `v*` tag triggers publication
-after the tests pass.
+All GitHub Actions jobs run on Ubuntu. CI runs Go tests (including
+integration tests) with the race detector, checks the release scripts,
+and runs the web unit tests and Playwright tests. Playwright uses Chromium.
+GoReleaser cross-compiles both programs for all six targets. CI verifies
+the archives and checksums for snapshots and releases. Only a push of a
+`v*` tag publishes a release after the tests pass.
 
 ## Update the public Homebrew tap
 
 After GitHub publishes a stable release, the Homebrew job installs and tests
-the CLI on macOS using a temporary local tap. To verify a formula change
+the Linux CLI using a temporary local tap. It also fetches and verifies
+all four Linux and macOS downloads. To verify a formula change
 against an existing release, run `gh workflow run homebrew.yml -f tag=v0.1.2`
 from the repository root. Once that check passes, a maintainer with read
 access to Hive and write access to `flemzord/homebrew-tap` updates the formula.
