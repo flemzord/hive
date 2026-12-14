@@ -81,6 +81,17 @@ func (c *command) admin(ch conversation) bool {
 }
 func (c *command) view(ch conversation) (api.Channel, error) {
 	v := ch.v
+	if !v.Archived && len(c.listeners) > 0 {
+		for _, id := range v.Members {
+			m := ch.roster[id]
+			if m.owner == "" || m.archived || m.level == "none" || !ch.member(m.person) {
+				continue
+			}
+			if c.listeners[mentionScope{id, v.ID}] > 0 || c.listeners[mentionScope{id, ""}] > 0 {
+				v.Listening = append(v.Listening, id)
+			}
+		}
+	}
 	var pos int64
 	if err := c.row("SELECT COALESCE((SELECT position FROM cursors WHERE participant=? AND conversation=?),0)", c.actor.id, v.ID).Scan(&pos); err != nil {
 		return v, err

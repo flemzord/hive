@@ -73,6 +73,7 @@ export default function App() {
     const ids = new Set(channel()?.members);
     return people().filter((p) => ids.has(p.id));
   });
+  const listening = createMemo(() => new Set(channel()?.listening));
   const active = () => members().filter((p) => p.presence === "online").length;
   const writable = () =>
     !channel()?.archived &&
@@ -582,6 +583,12 @@ export default function App() {
                   <Show when={active() && !channel()?.archived}>
                     <span class="presence-count"> · {active()} online</span>
                   </Show>
+                  <Show when={listening().size > 0 && !channel()?.archived}>
+                    <span class="presence-count">
+                      {" "}
+                      · {listening().size} listening
+                    </span>
+                  </Show>
                   <Show when={channel()?.archived}> · Archived</Show>
                 </p>
               </div>
@@ -715,6 +722,7 @@ export default function App() {
                         {(id) => (
                           <Composer
                             participants={members()}
+                            listening={listening()}
                             channelId={id}
                             channelName={channelName()}
                             busy={busy()}
@@ -783,6 +791,7 @@ export default function App() {
                           {(id) => (
                             <Composer
                               participants={members()}
+                              listening={listening()}
                               threadId={id}
                               channelId={selected()}
                               channelName={channelName()}
@@ -870,6 +879,7 @@ export default function App() {
             <Show when={dialog() === "members" && channel()}>
               {(current) => (
                 <ChannelMembers
+                  listening={listening()}
                   channel={current()}
                   title={channelName()}
                   me={state().me?.id}

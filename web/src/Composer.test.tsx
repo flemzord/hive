@@ -132,3 +132,46 @@ it("keeps the selected mention tied to the same person when the roster changes",
   fireEvent.keyDown(input, { key: "Enter" });
   expect(input.value).toBe("@bruno ");
 });
+
+it("ranks listeners first unless a handle matches exactly and updates on disconnect", () => {
+  const agent = (handle: string, presence: string) => ({
+    id: handle,
+    name: handle,
+    handle,
+    role: "agent",
+    owner_id: "alice",
+    presence,
+    last_seen: "",
+  });
+  const [listeners, setListeners] = createSignal(new Set(["codex-2"]));
+  render(() => (
+    <Composer
+      channelId="c"
+      channelName="backend"
+      busy={false}
+      onError={() => {}}
+      send={async () => true}
+      participants={[
+        agent("codex", "offline"),
+        agent("codex-1", "online"),
+        agent("codex-2", "offline"),
+      ]}
+      listening={listeners()}
+    />
+  ));
+  const input = screen.getByLabelText("Write a message");
+  fireEvent.input(input, { target: { value: "@cod" } });
+  expect(screen.getAllByRole("option")[0].textContent).toMatch(
+    /@codex-2.*Listening/,
+  );
+  expect(screen.getByRole("option", { name: /@codex-1.*Online/ })).toBeTruthy();
+  fireEvent.input(input, { target: { value: "@codex" } });
+  expect(screen.getAllByRole("option")[0].textContent).toMatch(
+    /@codex.*Offline/,
+  );
+  setListeners(new Set<string>());
+  expect(screen.queryByText("Listening")).toBeNull();
+  expect(
+    screen.getByRole("option", { name: /@codex-2.*Offline/ }),
+  ).toBeTruthy();
+});

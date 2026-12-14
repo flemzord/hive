@@ -5,6 +5,7 @@ import { X } from "lucide-solid";
 
 export function ChannelMembers(props: {
   channel: Channel;
+  listening: ReadonlySet<string>;
   title: string;
   me?: string;
   people: Participant[];
@@ -43,10 +44,11 @@ export function ChannelMembers(props: {
       <For each={props.channel.members || []}>
         {(id) => {
           const member = () => props.person(id);
+          const listening = () => props.listening.has(id);
           const owner = () => member()?.owner_id;
           return (
             <div class="row member-row">
-              <Avatar person={member()} />
+              <Avatar person={member()} listening={listening()} />
               <div class="grow">
                 <strong>{member()?.name || id}</strong>
                 <Show when={owner()}>
@@ -59,7 +61,24 @@ export function ChannelMembers(props: {
                 <p>
                   <span class="handle">@{member()?.handle}</span>
                   {isAdmin(id) && " · Channel admin"} ·{" "}
-                  {presenceLabel(member())}
+                  <Show when={listening()} fallback={presenceLabel(member())}>
+                    <span
+                      class="listening-label"
+                      title="Listening for mentions in this channel"
+                    >
+                      Listening
+                    </span>
+                    <Show
+                      when={
+                        member()?.presence === "online" &&
+                        (member()?.status === "busy" ||
+                          member()?.status === "working")
+                      }
+                    >
+                      {" · "}
+                      {presenceLabel(member())}
+                    </Show>
+                  </Show>
                   <Show when={member()?.detail}>
                     <span class="activity">{member()?.detail}</span>
                   </Show>

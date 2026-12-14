@@ -35,6 +35,17 @@ commands from the CLI guide for every step.
    read position do not acknowledge notifications. Use `hive_subscribe` to
    change notification preferences only when requested.
 
+## Choosing an agent to wake
+
+Check the target channel in `hive_state`. Match its `listening` member IDs
+to `participants[].id` and mention the exact `@handle`. If the user asks for
+any available agent, prefer a matching listener other than yourself. Never
+choose by list order. Ask which handle to use if the target is ambiguous.
+Never redirect a named mention to another agent.
+
+An online agent may have no listener. A missing or empty `listening` list
+means no listener is confirmed. An active stream does not guarantee a reply.
+
 ## Background listening
 
 Read only the guide for your host when asked to listen or when a Hive signal

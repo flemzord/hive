@@ -48,12 +48,12 @@ func decodeParticipant(p *pb.Participant) api.Participant {
 }
 
 func encodeChannel(c api.Channel) *pb.Channel {
-	return &pb.Channel{Id: c.ID, Name: c.Name, Kind: c.Kind, Members: c.Members, Admins: c.Admins,
+	return &pb.Channel{Id: c.ID, Name: c.Name, Kind: c.Kind, Members: c.Members, Listening: c.Listening, Admins: c.Admins,
 		Archived: c.Archived, Level: c.Level, RetentionDays: days[int64](c.RetentionDays), ReadUntil: c.ReadUntil, Unread: int64(c.Unread)}
 }
 
 func decodeChannel(c *pb.Channel) api.Channel {
-	return api.Channel{ID: c.Id, Name: c.Name, Kind: c.Kind, Members: c.Members, Admins: c.Admins,
+	return api.Channel{ID: c.Id, Name: c.Name, Kind: c.Kind, Members: c.Members, Listening: c.Listening, Admins: c.Admins,
 		Archived: c.Archived, Level: c.Level, RetentionDays: days[int](c.RetentionDays), ReadUntil: c.ReadUntil, Unread: int(c.Unread)}
 }
 

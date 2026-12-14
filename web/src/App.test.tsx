@@ -404,6 +404,7 @@ it("shows the stable handle and activity of a renamed agent", async () => {
               name: "backend",
               kind: "public",
               members: ["alice", "agent1"],
+              listening: ["agent1"],
               unread: 0,
             },
           ],
@@ -417,6 +418,9 @@ it("shows the stable handle and activity of a renamed agent", async () => {
   expect(screen.getByText("@codex-team")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Members"));
   expect(screen.getByText("Reviewing the migration")).toBeTruthy();
+  expect(screen.getByText("Listening").parentElement?.textContent).toContain(
+    "Working",
+  );
 });
 
 it("opens the first quick result with Enter and allows viewing archives", async () => {

@@ -276,6 +276,16 @@ kbd {
   background: #a5acb6;
   border-radius: 50%;
 }
+.member-row .avatar.agent .presence.online:where(:not(.busy, .working)) {
+  background: #d69921;
+}
+.avatar .presence.listening {
+  background: #139259;
+}
+.listening-label {
+  color: #087143;
+  font-weight: 600;
+}
 .presence.online {
   background: #54a875;
 }

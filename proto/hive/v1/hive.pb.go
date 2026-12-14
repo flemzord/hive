@@ -712,6 +712,8 @@ type Channel struct {
 	RetentionDays *int64                 `protobuf:"varint,9,opt,name=retention_days,json=retentionDays,proto3,oneof" json:"retention_days,omitempty"`
 	ReadUntil     string                 `protobuf:"bytes,10,opt,name=read_until,json=readUntil,proto3" json:"read_until,omitempty"`
 	Unread        int64                  `protobuf:"varint,11,opt,name=unread,proto3" json:"unread,omitempty"`
+	// Member IDs with an active mention stream covering this channel.
+	Listening     []string `protobuf:"bytes,12,rep,name=listening,proto3" json:"listening,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -814,6 +816,13 @@ func (x *Channel) GetUnread() int64 {
 		return x.Unread
 	}
 	return 0
+}
+
+func (x *Channel) GetListening() []string {
+	if x != nil {
+		return x.Listening
+	}
+	return nil
 }
 
 type Message struct {
@@ -1095,7 +1104,7 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\x06status\x18\b \x01(\tR\x06status\x12\x16\n" +
 	"\x06detail\x18\t \x01(\tR\x06detail\x12\x1b\n" +
 	"\tlast_seen\x18\n" +
-	" \x01(\tR\blastSeen\"\xac\x02\n" +
+	" \x01(\tR\blastSeen\"\xca\x02\n" +
 	"\aChannel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1108,7 +1117,8 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\n" +
 	"read_until\x18\n" +
 	" \x01(\tR\treadUntil\x12\x16\n" +
-	"\x06unread\x18\v \x01(\x03R\x06unreadB\x11\n" +
+	"\x06unread\x18\v \x01(\x03R\x06unread\x12\x1c\n" +
+	"\tlistening\x18\f \x03(\tR\tlisteningB\x11\n" +
 	"\x0f_retention_daysJ\x04\b\x06\x10\aR\tobservers\"\xbc\x01\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +

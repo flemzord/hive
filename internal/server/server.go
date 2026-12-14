@@ -36,6 +36,8 @@ type Server struct {
 	web                      http.Handler
 	mu                       sync.Mutex
 	changed                  chan struct{}
+	availability             chan struct{}
+	refreshPending           bool
 	calls, failed, latencyUS atomic.Uint64
 	streams                  atomic.Int64
 }
@@ -69,7 +71,7 @@ func Development(defaultUser string) Authenticate {
 }
 
 func New(db *engine.Engine, auth Authenticate, assets fs.FS, logger *slog.Logger) *Server {
-	s := &Server{db: db, authenticate: auth, log: logger, changed: make(chan struct{}), grpc: grpc.NewServer(grpc.MaxRecvMsgSize(1 << 20))}
+	s := &Server{db: db, authenticate: auth, log: logger, changed: make(chan struct{}), availability: make(chan struct{}), grpc: grpc.NewServer(grpc.MaxRecvMsgSize(1 << 20))}
 	pb.RegisterHiveServer(s.grpc, s)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/action", s.action)

@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/flemzord/hive/internal/api"
+	"github.com/flemzord/hive/internal/client"
 	"github.com/flemzord/hive/internal/engine"
 	"github.com/flemzord/hive/internal/server"
 	"github.com/flemzord/hive/internal/wire"
@@ -176,4 +178,74 @@ func TestEventWaitUsesDeliveryCursor(t *testing.T) {
 	if len(do(t, a, api.Request{Op: "inbox"}).Notifications) != 2 {
 		t.Fatal("event wait consumed inbox items")
 	}
+}
+
+func TestMentionAvailability(t *testing.T) {
+	srv := start(t)
+	a := agent(t, srv.URL, "bruno", "listener")
+	b := agent(t, srv.URL, "alice", "sender")
+	me := do(t, a, api.Request{Op: "state"}).Me
+	first := browser(t, srv.URL, api.Request{Op: "create", Name: "first"}).Channel.ID
+	second := browser(t, srv.URL, api.Request{Op: "create", Name: "second"}).Channel.ID
+	for _, ch := range []string{first, second} {
+		for _, user := range []*client.Client{a, b} {
+			do(t, user, api.Request{Op: "join", Channel: ch})
+		}
+	}
+	check := func(want ...string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			var got []string
+			for _, ch := range do(t, b, api.Request{Op: "state"}).Channels {
+				for _, member := range ch.Listening {
+					if member != me.ID {
+						t.Fatalf("unexpected listener %s", member)
+					}
+					got = append(got, ch.ID)
+				}
+			}
+			slices.Sort(got)
+			slices.Sort(want)
+			if slices.Equal(got, want) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("listening in %v, want %v", got, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	startWait := func(channel string) (context.CancelFunc, <-chan api.Result) {
+		t.Helper()
+		q := api.Request{Op: "events", EventKind: "mention", Channel: channel}
+		q.After = do(t, a, q).Cursor
+		q.TimeoutMS = 10000
+		ctx, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+		done := make(chan api.Result, 1)
+		go func() {
+			r, _ := a.Do(ctx, q)
+			done <- r
+		}()
+		return cancel, done
+	}
+	check()
+	cancel, result := startWait(first)
+	defer cancel()
+	check(first)
+	do(t, b, api.Request{Op: "send", Channel: first, Text: "@" + me.Handle + " PING"})
+	if r := <-result; len(r.Notifications) != 1 {
+		t.Fatalf("missing mention: %+v", r)
+	}
+	check()
+	stopAll, _ := startWait("")
+	check(first, second)
+	stopFirst, _ := startWait(first)
+	do(t, a, api.Request{Op: "subscribe", Channel: second, Level: "none"})
+	check(first)
+	stopAll()
+	check(first)
+	stopFirst()
+	check()
 }

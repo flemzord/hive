@@ -491,3 +491,39 @@ test("marking a channel read clears its closed threads but keeps the agent inbox
     .toEqual([]);
   expect(cli("alice", "review", "inbox").notifications).toHaveLength(1);
 });
+
+test("mention listeners appear and disappear without a page reload", async ({
+  workspace: { url, cli },
+  page,
+}) => {
+  cli("alice", "", "channels", "create", "support");
+  cli("bruno", "Reviewer", "join", "support");
+  await page.goto(url);
+  await page.getByRole("button", { name: "Members", exact: true }).click();
+  const members = page.getByRole("dialog");
+  await expect(members.getByText("Reviewer", { exact: true })).toBeVisible();
+  const badge = members.getByText("Listening", { exact: true });
+  await expect(badge).toHaveCount(0);
+  const listener = spawn(exe("hive"), [
+    "--server",
+    url,
+    "--dev-user",
+    "bruno",
+    "--session",
+    "Reviewer",
+    "--name",
+    "Reviewer",
+    "events",
+    "--follow",
+  ]);
+  const stopped = once(listener, "exit");
+  try {
+    await expect(badge).toBeVisible();
+    await expect(page.locator(".topbar")).toContainText("1 listening");
+  } finally {
+    listener.kill();
+    await stopped;
+  }
+  await expect(badge).toHaveCount(0);
+  await expect(members.getByText("Reviewer", { exact: true })).toBeVisible();
+});

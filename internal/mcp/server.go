@@ -28,7 +28,7 @@ func newServer(version string, call callFunc, delivery []string) *sdk.Server {
 	})
 	registerSkills(s)
 	registerEvents(s, call, delivery)
-	register(s, call, "hive_state", "state", "List accessible channels, participants and pending notifications, and show your identity.", func(struct{}) api.Request {
+	register(s, call, "hive_state", "state", "List accessible channels, participants and pending notifications, and show your identity. Channel listening lists member IDs with active mention streams. Match the exact handle before sending. Presence alone does not confirm listening.", func(struct{}) api.Request {
 		return api.Request{}
 	})
 	register(s, call, "hive_join", "join", "Join a public channel.", channelInput.request)

@@ -5,6 +5,7 @@ import { modifierKey } from "./format";
 import "./composer.css";
 export function Composer(props: {
   participants?: Participant[];
+  listening?: ReadonlySet<string>;
   threadId?: string;
   channelId: string;
   channelName: string;
@@ -27,22 +28,42 @@ export function Composer(props: {
   const options = createMemo(() => {
     if (!mention()) return [];
     const query = mention()?.query.toLocaleLowerCase("en") || "";
-    const all = [
+    const all: {
+      handle: string;
+      name: string;
+      listening?: boolean;
+      status?: string;
+    }[] = [
       { handle: "here", name: "Members online" },
       { handle: "channel", name: "All channel members" },
       ...(props.participants || [])
         .filter((p) => p.handle && p.presence !== "archived")
-        .map((p) => ({ handle: p.handle, name: p.name })),
+        .map((p) => ({
+          handle: p.handle,
+          name: p.name,
+          listening: props.listening?.has(p.id),
+          status: p.owner_id
+            ? p.presence === "online"
+              ? "Online"
+              : "Offline"
+            : undefined,
+        })),
     ];
     const seen = new Set<string>();
-    return all.filter((p) => {
-      const handle = p.handle.toLowerCase();
-      if (seen.has(handle)) return false;
-      seen.add(handle);
-      return (
-        handle.includes(query) || p.name.toLocaleLowerCase("en").includes(query)
-      );
-    });
+    // Keep an exact handle ahead of other matches, even if another agent is listening.
+    const rank = (p: (typeof all)[number]) =>
+      p.handle.toLowerCase() === query ? 0 : p.listening ? 1 : 2;
+    return all
+      .filter((p) => {
+        const handle = p.handle.toLowerCase();
+        if (seen.has(handle)) return false;
+        seen.add(handle);
+        return (
+          handle.includes(query) ||
+          p.name.toLocaleLowerCase("en").includes(query)
+        );
+      })
+      .sort((a, b) => rank(a) - rank(b));
   });
   // A roster update may insert or remove options while the user is typing.
   const active = createMemo(() =>
@@ -224,6 +245,13 @@ export function Composer(props: {
                   >
                     <strong>@{option.handle}</strong>
                     <span>{option.name}</span>
+                    <Show when={option.listening || option.status}>
+                      <small
+                        classList={{ "listening-label": option.listening }}
+                      >
+                        {option.listening ? "Listening" : option.status}
+                      </small>
+                    </Show>
                   </button>
                 )}
               </For>

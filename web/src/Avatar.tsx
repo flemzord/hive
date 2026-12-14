@@ -8,11 +8,11 @@ export function presenceLabel(p?: Participant) {
   if (p?.presence !== "online") return "Offline";
   if (p.status === "busy") return "Busy";
   if (p.status === "working") return "Working";
-  if (p.status === "available") return "Available";
+  if (!p.owner_id && p.status === "available") return "Available";
   return "Online";
 }
 
-export function Avatar(props: { person?: Participant }) {
+export function Avatar(props: { person?: Participant; listening?: boolean }) {
   const icon = createMemo(() => providerIcon(props.person));
   const label = () => {
     const name = props.person?.name || "Participant";
@@ -20,7 +20,7 @@ export function Avatar(props: { person?: Participant }) {
     return [
       name,
       tool?.toLowerCase() !== name.toLowerCase() && tool,
-      presenceLabel(props.person),
+      props.listening ? "Listening" : presenceLabel(props.person),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -39,7 +39,7 @@ export function Avatar(props: { person?: Participant }) {
       <i
         class={
           "presence " +
-          (props.person?.presence || "") +
+          (props.listening ? "listening" : props.person?.presence || "") +
           " " +
           (props.person?.status || "")
         }

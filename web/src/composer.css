@@ -31,7 +31,17 @@
 .mention-option:hover {
   background: #eeeffc;
 }
+.mention-option small {
+  margin-left: auto;
+  font-size: 12px;
+}
+.mention-option small:not(.listening-label) {
+  color: var(--muted);
+}
 .mention-option strong {
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+  max-width: 65%;
   color: var(--accent);
   font-size: 13px;
 }

@@ -33,7 +33,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	defer heartbeat.Stop()
 	data := "data: refresh\n\n"
 	for {
-		changed := s.subscribe()
+		s.mu.Lock()
+		changed, availability := s.changed, s.availability
+		s.mu.Unlock()
 		_ = ctrl.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		if _, err = io.WriteString(w, data); err != nil || ctrl.Flush() != nil {
 			return
@@ -44,6 +46,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-heartbeat.C:
 			data = ": keepalive\n\n"
+		case <-availability:
+			data = "data: refresh\n\n"
 		case <-changed:
 			data = "data: refresh\n\n"
 		}
@@ -86,6 +90,13 @@ func (s *Server) wait(ctx context.Context, id api.Identity, q api.Request, start
 		}
 		if err != nil || len(res.Notifications) > 0 || (q.Op == "events" && res.Cursor != q.After) {
 			return res, err
+		}
+		// Only advertise a validated, pending mention stream. Baselines,
+		// one-shot inbox waits and other event types do not qualify.
+		if timeout.Me == nil && q.Op == "events" && q.EventKind == "mention" && id.Session.ID != "" && res.Me != nil {
+			release := s.db.TrackMentionStream(res.Me.ID, q.Channel)
+			s.refreshAvailability()
+			defer func() { release(); s.refreshAvailability() }()
 		}
 		timeout.Me = res.Me
 		select {
@@ -308,4 +319,22 @@ func (s *Server) Exchange(stream pb.Hive_ExchangeServer) error {
 		}
 	}
 	return nil
+}
+
+// Coalesce renewals and refresh browsers only. Waking every long poll on
+// each listener change would cause unrelated agents to query SQLite.
+func (s *Server) refreshAvailability() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refreshPending || s.availability == nil {
+		return
+	}
+	s.refreshPending = true
+	time.AfterFunc(250*time.Millisecond, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		close(s.availability)
+		s.availability = make(chan struct{})
+		s.refreshPending = false
+	})
 }

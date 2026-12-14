@@ -15,6 +15,7 @@ export interface Channel {
   name: string;
   kind: "public" | "private";
   members?: string[];
+  listening?: string[];
   admins?: string[];
   archived?: boolean;
   level?: string;

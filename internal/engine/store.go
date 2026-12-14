@@ -35,9 +35,10 @@ type Engine struct {
 	opts Options
 	// The transaction and the presence map share a serialization point: disconnect,
 	// membership revocation and fanout can never see a partially updated roster.
-	mu   gate
-	live map[string]int
-	next time.Time
+	mu        gate
+	live      map[string]int
+	listeners map[mentionScope]int
+	next      time.Time
 }
 
 // A gate guards both the transaction and live presence while allowing requests
@@ -138,7 +139,7 @@ func Open(path string, opts Options) (*Engine, error) {
 		return nil, err
 	}
 	ok = true
-	return &Engine{db: db, opts: opts, mu: make(gate, 1), live: map[string]int{}}, nil
+	return &Engine{db: db, opts: opts, mu: make(gate, 1), live: map[string]int{}, listeners: make(map[mentionScope]int)}, nil
 }
 
 func (e *Engine) Close() error { e.mu.Lock(); defer e.mu.Unlock(); return e.db.Close() }
@@ -219,4 +220,25 @@ func (e *Engine) Connect(ctx context.Context, id api.Identity) (func(), error) {
 		// A long stream can be the agent's last activity. Start its grace period now.
 		_, _ = e.db.Exec("UPDATE participants SET last_seen=? WHERE id=? AND archived=0", e.opts.Now().UnixMilli(), actor.id)
 	}), nil
+}
+
+// An empty channel covers all eligible memberships. Stream counts are
+// independent of interactive presence, last_seen and @here delivery.
+type mentionScope struct{ participant, channel string }
+
+// TrackMentionStream registers a validated event wait until its caller returns.
+// Multiple transports may be waiting on the same agent and channel.
+func (e *Engine) TrackMentionStream(participant, channel string) func() {
+	key := mentionScope{participant, channel}
+	e.mu.Lock()
+	e.listeners[key]++
+	e.mu.Unlock()
+	return sync.OnceFunc(func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.listeners[key]--
+		if e.listeners[key] == 0 {
+			delete(e.listeners, key)
+		}
+	})
 }

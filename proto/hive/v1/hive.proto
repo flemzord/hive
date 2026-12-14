@@ -100,6 +100,8 @@ message Channel {
   optional int64 retention_days = 9;
   string read_until = 10;
   int64 unread = 11;
+  // Member IDs with an active mention stream covering this channel.
+  repeated string listening = 12;
 }
 
 message Message {

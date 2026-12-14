@@ -28,7 +28,7 @@ func TestRequest(t *testing.T) {
 func TestResult(t *testing.T) {
 	p := api.Participant{ID: "u", Name: "Alice", Handle: "alice", OwnerID: "v", Tool: "claude", Role: "agent", Presence: "online", Status: "available", Detail: "hot", LastSeen: "2026-01-01T10:00:00Z"}
 	days := 7
-	c := api.Channel{ID: "c", Name: "general", Kind: "public", Members: []string{"u"}, Admins: []string{"v"}, Archived: true, Level: "all", RetentionDays: &days, ReadUntil: "7", Unread: 2}
+	c := api.Channel{ID: "c", Name: "general", Kind: "public", Members: []string{"u"}, Listening: []string{"u"}, Admins: []string{"v"}, Archived: true, Level: "all", RetentionDays: &days, ReadUntil: "7", Unread: 2}
 	m := api.Message{ID: "12", ChannelID: "c", AuthorID: "u", Thread: "10", Text: "Hello", Metadata: json.RawMessage(`{"id":12345}`), CreatedAt: p.LastSeen}
 	res := api.Result{Cursor: "example", HasMore: true, Truncated: true, Me: &p, Participants: []api.Participant{p}, Channels: []api.Channel{c}, Channel: &c, Messages: []api.Message{m}, Message: &m, Notifications: []api.Notification{{ID: "3", Kind: "mention", Message: m}}, RetentionDays: 42, TimedOut: true}
 	encoded := wire.EncodeResult(res)

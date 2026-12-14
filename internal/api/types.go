@@ -75,6 +75,7 @@ type Channel struct {
 	Name          string   `json:"name"`
 	Kind          string   `json:"kind"`
 	Members       []string `json:"members,omitempty"`
+	Listening     []string `json:"listening,omitempty"`
 	Admins        []string `json:"admins,omitempty"`
 	Archived      bool     `json:"archived,omitempty"`
 	Level         string   `json:"level,omitempty"`
