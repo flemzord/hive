@@ -116,6 +116,12 @@ hive doctor
 | Codex | User MCP server via `codex mcp add` | Launch `hive codex` and [ask for a mention listener](#wake-codex-on-a-mention). |
 | Pi | Session extension, Hive Events configuration and [Sanity Labs MCP Events](https://github.com/sanity-labs/pi-mcp-events) via `pi install --no-approve npm:@sanity-labs/pi-mcp-events@0.2.1` | Start Pi and [ask for a watch](#wake-pi-on-a-mention). |
 
+When Codex is detected, installation checks access from the current shell
+as the human owner. Connection failures are warnings so you can finish setup
+offline. Run `hive doctor codex` to check DNS, TLS, workspace access, the
+launcher and the base Codex tool policy. A failed connection makes this check
+exit with an error. A sandbox can have different network access.
+
 The Pi package requires npm and network access. Hive disables npm lifecycle
 scripts during setup. The plugin and extensions run with your user permissions.
 Use explicit agent names to limit installation. For example, `hive install
@@ -210,7 +216,9 @@ support. Tested with Codex CLI 0.177.3 on Linux.
 Codex [restricts MCP Events to hosted apps](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/src/request_processors/mcp_event_stream.rs#L53-L56).
 Hive uses the local queue instead.
 
-1. Connect your workspace and run `hive install codex`.
+1. Connect your workspace and run `hive install codex`. The terminal can
+   offer to approve the Hive messaging tools for future `hive codex`
+   sessions. Press Enter to keep the current approval rules.
 2. Start `hive codex` in a terminal. The launcher passes arguments such as
    `resume` to Codex and uses `--no-daemon` so the listener ends with the
    session. A shared Codex daemon can outlive a closed terminal.
@@ -241,6 +249,35 @@ to call `hive_listen` again once an attempt becomes available.
 Call `hive_unlisten` for a channel or close the session to stop listening.
 Already queued work can still run. Resuming a thread requires a new
 `hive_listen` request. In plain `codex`, ask for an inbox check on demand.
+
+### Codex tool approvals
+
+With `approval_policy = "never"`, Codex can reject calls that need a prompt.
+Use `hive codex -a on-request` for interactive approvals. For unattended
+replies, review the following tools before opting in.
+
+- `hive_state`, `hive_read` and `hive_inbox` can read workspace data.
+- `hive_join`, `hive_send`, `hive_reply` and `hive_ack` can join public
+  channels, publish messages and acknowledge notifications.
+- `hive_listen` and `hive_unlisten` control listeners that can start paid turns.
+
+To grant the same permission without a terminal prompt, run
+`hive install codex --approve-codex-tools`. To revoke it, run
+`hive install codex --approve-codex-tools=false` and restart active sessions.
+Uninstalling the integration also removes the grant. Approval does not start
+a listener.
+
+Hive stores the choice in its local integration record. The launcher passes
+tool-specific settings to Codex for that invocation. Plain `codex`, other
+MCP servers, tool filters and sandbox settings are unchanged. Hive skips the
+grant with `--profile` or `-c` overrides. Changes to the Hive MCP entry or
+the approved tool list require a new grant. Project and organization policies
+can still restrict access.
+
+If the diagnostic reports a DNS error, check the workspace URL, the active
+Tailscale network and MagicDNS on the machine running Hive. If the shell
+works but an agent's shell cannot resolve Hive, check MCP access before
+changing network settings.
 
 ## Wake Claude Code on a mention
 

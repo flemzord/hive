@@ -44,7 +44,8 @@ func codexCommand() *cobra.Command {
 			if !filepath.IsAbs(config) {
 				return errors.New("CODEX_HOME must be absolute")
 			}
-			if _, matches, err := readServer(config); err != nil {
+			hash, matches, err := readServer(config)
+			if err != nil {
 				return err
 			} else if !matches {
 				return fmt.Errorf("expected hive mcp in %s, run hive install codex first", config)
@@ -52,9 +53,26 @@ func codexCommand() *cobra.Command {
 			if err := s.codexCapabilities(); err != nil {
 				return err
 			}
-			// Override only the listener arguments and selected environment keys.
-			// In particular, keep the user's MCP tool and approval policies.
+			s.path = filepath.Join(home, ".agents", "hive", "integrations.json")
+			if err := s.load(); err != nil {
+				return err
+			}
 			options := []string{"--no-daemon", "-c", `mcp_servers.hive.args=["mcp","--codex-listen"]`}
+			approved := s.state["codex"][approvalKey(config)] == approvalHash(hash)
+			if approved && codexConfigOverride(args) {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Hive tool approvals skipped for a custom Codex profile or configuration override.")
+			} else if approved {
+				// Bind the grant to the running Hive binary even if a project has its own MCP command.
+				binary, err := os.Executable()
+				if err != nil {
+					return err
+				}
+				quoted, _ := json.Marshal(binary)
+				options = append(options, "-c", "mcp_servers.hive.command="+string(quoted))
+				for _, tool := range codexMessagingTools {
+					options = append(options, "-c", `mcp_servers.hive.tools.`+tool+`.approval_mode="approve"`)
+				}
+			}
 			for _, key := range []string{"CODEX_HOME", "HIVE_SERVER", "HIVE_DEV_USER"} {
 				value := os.Getenv(key)
 				if value == "" {

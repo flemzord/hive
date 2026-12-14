@@ -24,6 +24,8 @@ type setup struct {
 	ctx               context.Context
 	home, mode, agent string
 	dry               bool
+	approveCodex      *bool
+	in                io.Reader
 	owned             map[string]string
 	state             map[string]map[string]string
 	path              string
@@ -33,7 +35,7 @@ type setup struct {
 }
 
 func (a *app) setupCommand(mode string) *cobra.Command {
-	var dry bool
+	var dry, approve bool
 	cmd := &cobra.Command{
 		Use: mode + " [claude|codex|pi]...", ValidArgs: providers,
 		Short: map[string]string{
@@ -47,16 +49,33 @@ func (a *app) setupCommand(mode string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			revoke := mode == "install" && cmd.Flags().Changed("approve-codex-tools") && !approve
 			if mode == "install" {
 				for _, name := range args {
+					if name == "codex" && revoke {
+						continue
+					}
 					if _, err := exec.LookPath(name); err != nil {
 						return fmt.Errorf("%s is not on PATH", name)
 					}
 				}
 			}
 			s := &setup{ctx: cmd.Context(), mode: mode, dry: dry, home: home, out: cmd.OutOrStdout(), path: filepath.Join(home, ".agents", "hive", "integrations.json")}
+			s.in = cmd.InOrStdin()
+			if mode == "install" && cmd.Flags().Changed("approve-codex-tools") {
+				if len(args) > 0 && !slices.Contains(args, "codex") {
+					return errors.New("--approve-codex-tools requires Codex")
+				}
+				if _, err := exec.LookPath("codex"); err != nil && approve {
+					return errors.New("codex is not on PATH")
+				}
+				s.approveCodex = &approve
+			}
 			return s.execute(a, args)
 		},
+	}
+	if mode == "install" {
+		cmd.Flags().BoolVar(&approve, "approve-codex-tools", false, "Allow Hive messaging tools without prompts in hive codex (includes sending and paid wakes, use =false to revoke)")
 	}
 	if mode != "doctor" {
 		cmd.Flags().BoolVar(&dry, "dry-run", false, "Preview changes without modifying files or running agent commands")
@@ -82,13 +101,7 @@ func (s *setup) execute(a *app, args []string) error {
 		}
 		defer lock.Unlock()
 	}
-	s.state = map[string]map[string]string{}
-	data, err := os.ReadFile(s.path)
-	if err == nil {
-		if json.Unmarshal(data, &s.state) != nil || s.state == nil {
-			return errors.New("invalid Hive integration record: " + s.path)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := s.load(); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out, "Hive %s", s.mode)
@@ -98,6 +111,10 @@ func (s *setup) execute(a *app, args []string) error {
 	fmt.Fprintln(s.out)
 	if s.mode == "doctor" {
 		s.workspace(a)
+	} else if s.mode == "install" && !s.dry && (len(args) == 0 || slices.Contains(args, "codex")) {
+		if _, err := exec.LookPath("codex"); err == nil {
+			s.workspace(a)
+		}
 	}
 	if s.mode != "uninstall" {
 		s.selectAgent("shared")
@@ -108,8 +125,14 @@ func (s *setup) execute(a *app, args []string) error {
 			continue
 		}
 		s.selectAgent(name)
+		if name == "codex" && (s.mode == "uninstall" || s.revoking()) {
+			s.revokeCodex()
+		}
 		path, err := exec.LookPath(name)
 		if err != nil {
+			if name == "codex" && s.revoking() {
+				continue
+			}
 			status := "skipped"
 			if len(args) > 0 || len(s.owned) > 0 {
 				status = "error"
@@ -133,7 +156,14 @@ func (s *setup) execute(a *app, args []string) error {
 			s.claudePlugin()
 		case "codex":
 			s.mcpServer()
+			if s.mode != "uninstall" {
+				s.codexPermissions()
+			}
 			if s.mode == "doctor" {
+				if _, err := s.run("hive", "codex", "--help"); err != nil {
+					s.report("Launcher", "error", "the hive command on PATH lacks Codex support. Update Hive before using hive codex.")
+					continue
+				}
 				if err := s.codexCapabilities(); err != nil {
 					s.report("Notifications", "warning", err.Error())
 					continue
@@ -176,24 +206,39 @@ func (s *setup) selectAgent(name string) {
 
 func (s *setup) workspace(a *app) {
 	s.selectAgent("workspace")
-	// Probe with the owner, without creating an agent for the doctor command.
+	if a.dial == nil {
+		s.report("Access", "skipped", "workspace client unavailable")
+		return
+	}
+	// Check the shell's connection without creating an agent.
 	check := *a
 	check.identity = IdentityOptions{Human: true, DevUser: a.identity.DevUser}
+	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	defer cancel()
 	conn, err := check.openConfigured()
 	if err == nil {
 		defer conn.Close()
-		_, err = perform(s.ctx, conn, api.Request{Op: "state"})
+		_, err = perform(ctx, conn, api.Request{Op: "state"})
 	}
 	if err != nil {
-		s.report("Access", "error", err.Error())
+		severity := "error"
+		if s.mode == "install" {
+			severity = "warning"
+		}
+		s.report("Access", severity, accessDiagnostic(err))
 	} else {
-		s.report("Access", "ok", "workspace reachable as human")
-		head, probeErr := perform(s.ctx, conn, api.Request{Op: "events", EventKind: "mention"})
-		if probeErr != nil || head.Me == nil || head.Cursor == "" {
+		s.report("Access", "ok", "workspace reachable as human from this shell. An agent sandbox may have different DNS and network access.")
+		head, probeErr := perform(ctx, conn, api.Request{Op: "events", EventKind: "mention"})
+		if probeErr != nil {
+			s.report("Server events", "warning", accessDiagnostic(probeErr))
+		} else if head.Me == nil || head.Cursor == "" {
 			s.report("Server events", "warning", "could not verify mention streaming, check hived 0.4.0 or later")
 		} else {
 			s.report("Server events", "ok", "mention cursor available")
 		}
+	}
+	if s.mode != "doctor" {
+		return
 	}
 	path, err := exec.LookPath("hive")
 	if err != nil {
@@ -252,4 +297,17 @@ func (s *setup) run(name string, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 	}
 	return out, nil
+}
+
+func (s *setup) load() error {
+	s.state = map[string]map[string]string{}
+	data, err := os.ReadFile(s.path)
+	if err == nil {
+		if json.Unmarshal(data, &s.state) != nil || s.state == nil {
+			return errors.New("invalid Hive integration record: " + s.path)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

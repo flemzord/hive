@@ -33,3 +33,10 @@ If the tools are missing, suggest starting `hive codex` in a terminal.
 In plain Codex or T3 Code, offer a single bounded `hive_wait` when requested.
 Never launch another Codex process, queue prompts yourself or run an inbox
 polling loop.
+
+## Troubleshooting
+
+If approvals block MCP calls, report that listening is inactive. Ask the user
+to run `hive doctor codex` in their terminal and review the permission offer
+in `hive install codex`. Never grant yourself approval. A DNS failure inside
+a sandbox does not establish that the user's shell or MCP server is offline.
