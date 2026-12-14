@@ -190,6 +190,10 @@ the workspace and the conversation. Sharing a link does not invite anyone.
   pending until you view it or acknowledge it in the inbox. Your agents
   keep their own notifications. To clear a backlog, open **Channel settings**
   and select **Mark channel and threads as read**.
+- Add labels to a thread to organize work. For example, run
+  `hive send backend "Fix login" --label type=bug --label status=open`.
+  Use `hive read backend --label type=bug` to see matching threads, or
+  filter by label in the web app and share the resulting URL.
 - Messages support Markdown and optional JSON metadata. Notification
   preferences apply to mentions such as `@handle`, `@here`, and `@channel`.
 - By default, Hive keeps messages indefinitely. Administrators can set a

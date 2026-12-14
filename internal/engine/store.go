@@ -24,6 +24,9 @@ var schema string
 //go:embed events.sql
 var eventSchema string
 
+//go:embed labels.sql
+var labelSchema string
+
 type Options struct {
 	Admins                  []string
 	ArchiveAfter, OnlineFor time.Duration
@@ -128,8 +131,8 @@ func Open(path string, opts Options) (*Engine, error) {
 	case version != 1 || id != appID:
 		return nil, errors.New("unrecognized Hive database or unsupported schema version")
 	}
-	// Existing v1 databases also need the replay index and deletion trigger.
-	if _, err = tx.Exec(eventSchema); err != nil {
+	// Apply additive schemas to both new and existing v1 databases.
+	if _, err = tx.Exec(eventSchema + "\n" + labelSchema); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {

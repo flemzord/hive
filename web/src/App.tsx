@@ -1,4 +1,5 @@
 import {
+  batch,
   createSignal,
   createMemo,
   on,
@@ -12,6 +13,7 @@ import {
   ArrowLeft,
   Search,
   Archive,
+  ListFilter,
   Hash,
   Inbox,
   Lock,
@@ -32,6 +34,7 @@ import { SettingsView } from "./SettingsView";
 import { QuickSwitcher } from "./QuickSwitcher";
 import { Welcome } from "./Welcome";
 import { modifierKey } from "./format";
+import { LabelDialog } from "./Labels";
 import { Composer } from "./Composer";
 import { createReadSync } from "./readSync";
 import { InboxView } from "./InboxView";
@@ -40,7 +43,14 @@ import { PeopleView } from "./PeopleView";
 import { channelHash, parseHash, type Destination } from "./navigation";
 import { CopyLink } from "./CopyLink";
 
-type Dialog = "channel" | "members" | "channel-settings" | "quick" | null;
+type Dialog =
+  | "labels"
+  | "filters"
+  | "channel"
+  | "members"
+  | "channel-settings"
+  | "quick"
+  | null;
 export default function App() {
   const [state, setState] = createSignal<Result>({});
   const [selected, setSelected] = createSignal("");
@@ -52,6 +62,9 @@ export default function App() {
   const [threadMessages, setThreadMessages] = createStore<Message[]>([]);
   const [hasOlder, setHasOlder] = createSignal(false);
   const [threadMore, setThreadMore] = createSignal(false);
+  const [filters, setFilters] = createSignal<string[]>([]);
+  const [labelTarget, setLabelTarget] = createSignal<Message>();
+  const channelFilters = () => (filters().length ? filters() : undefined);
   const [dialog, setDialog] = createSignal<Dialog>(null);
   const [error, setError] = createSignal("");
   const [loading, setLoading] = createSignal(true);
@@ -110,7 +123,12 @@ export default function App() {
     const generation = ++readGeneration;
     const wanted = Math.max(100, messages.length);
     try {
-      const result = await action({ op: "read", channel: id, limit: 100 });
+      const result = await action({
+        op: "read",
+        channel: id,
+        limit: 100,
+        label_filters: channelFilters(),
+      });
       let page = result.messages || [];
       let latest = page;
       while (
@@ -122,6 +140,7 @@ export default function App() {
         const previous = await action({
           op: "read",
           channel: id,
+          label_filters: channelFilters(),
           before: latest[0].id,
           limit: 100,
         });
@@ -145,7 +164,12 @@ export default function App() {
       if (generation === readGeneration) {
         setMessages(reconcile([]));
         resetThread();
-        if (selected()) history.replaceState(null, "", channelHash(selected()));
+        if (selected())
+          history.replaceState(
+            null,
+            "",
+            channelHash(selected(), undefined, filters()),
+          );
         setError((e as Error).message);
       }
     }
@@ -155,6 +179,12 @@ export default function App() {
     setError("");
     try {
       const result = await action(req);
+      if (
+        req.op === "label" &&
+        result.message &&
+        result.message.id === thread()?.id
+      )
+        setThread(result.message);
       after?.(result);
       await refresh();
       if (selected()) await read();
@@ -172,12 +202,18 @@ export default function App() {
     setThreadMessages(reconcile([]));
     setThreadMore(false);
   }
-  function showChannel(id: string, root?: string) {
-    if (id !== selected()) {
+  function showChannel(id: string, root?: string, labels: string[] = []) {
+    if (
+      id !== selected() ||
+      JSON.stringify(labels) !== JSON.stringify(filters())
+    ) {
       ++readGeneration;
       setMessages(reconcile([]));
       setHasOlder(false);
-      setSelected(id);
+      batch(() => {
+        setSelected(id);
+        setFilters(labels);
+      });
     }
     resetThread();
     setView("conversation");
@@ -212,7 +248,7 @@ export default function App() {
       showChannel("");
       setView(route.view);
     } else if (route && channels().some((c) => c.id === route.channel)) {
-      showChannel(route.channel, route.thread);
+      showChannel(route.channel, route.thread, route.filters);
     } else {
       showChannel("");
       setError("This conversation is unavailable or you don't have access.");
@@ -221,8 +257,22 @@ export default function App() {
   function selectChannel(id: string, root?: string) {
     navigate(channelHash(id, root));
   }
+  function applyFilters(labels: string[]) {
+    navigate(channelHash(selected(), undefined, labels));
+  }
+  function addFilter(label: string) {
+    if (filters().includes(label)) return applyFilters(filters());
+    if (filters().length >= 16)
+      return setError("Remove a filter before adding another.");
+    applyFilters([...filters(), label]);
+  }
+  function editLabels(message: Message) {
+    setLabelTarget(message);
+    setDialog("labels");
+  }
   function closeThread(replace = false) {
-    if (selected()) navigate(channelHash(selected()), replace);
+    if (selected())
+      navigate(channelHash(selected(), undefined, filters()), replace);
   }
   async function openThread(channelId: string, rootId: string) {
     const generation = ++threadGeneration;
@@ -277,6 +327,7 @@ export default function App() {
       const result = await action({
         op: "read",
         channel: channelId,
+        label_filters: channelFilters(),
         before: first.id,
         limit: 100,
       });
@@ -324,7 +375,7 @@ export default function App() {
   // Only selection changes trigger an initial load. A read also consults
   // pagination state; tracking it here would recursively refetch the channel.
   createEffect(
-    on(selected, (id) => {
+    on([selected, filters], ([id]) => {
       if (id) void read(id);
     }),
   );
@@ -335,16 +386,16 @@ export default function App() {
     const source = new EventSource("/api/v1/events");
     source.onopen = () => {
       setConnected(true);
-      void refresh();
-      if (selected()) void read();
+      refreshVisible();
     };
-    source.onmessage = () => {
+    source.onmessage = refreshVisible;
+    function refreshVisible() {
       void refresh();
       if (selected()) {
         void read();
         if (thread()) void openThread(selected(), thread()!.id);
       }
-    };
+    }
     source.onerror = () => setConnected(false);
     onCleanup(() => source.close());
   });
@@ -423,7 +474,7 @@ export default function App() {
       return {
         channel: activeChannel,
         notifications: state().notifications,
-        latest: messages.at(-1),
+        latest: filters().length ? undefined : messages.at(-1),
         channelPanel: historyPanel,
         threadPanel: thread() ? threadPanel : undefined,
       };
@@ -440,6 +491,7 @@ export default function App() {
   const channelName = () => channel()?.name ?? "Conversations";
   function closeDialog() {
     setDialog(null);
+    setLabelTarget(undefined);
     setError("");
   }
   async function createChannel(request: Request) {
@@ -593,8 +645,17 @@ export default function App() {
                 </p>
               </div>
               <div class="spacer" />
+              <button
+                class="icon-button"
+                aria-pressed={filters().length > 0}
+                title="Filter by label"
+                aria-label="Filter by label"
+                onClick={() => setDialog("filters")}
+              >
+                <ListFilter size={17} />
+              </button>
               <CopyLink
-                hash={channelHash(selected())}
+                hash={channelHash(selected(), undefined, filters())}
                 label="Copy conversation link"
                 onError={setError}
               />
@@ -641,13 +702,44 @@ export default function App() {
                       />
                     }
                   >
+                    <Show when={filters().length > 0}>
+                      <div class="filter-bar" aria-label="Active filters">
+                        <For each={filters()}>
+                          {(filter) => (
+                            <button
+                              class="label-chip"
+                              title={"Remove filter " + filter}
+                              aria-label={"Remove filter " + filter}
+                              onClick={() =>
+                                applyFilters(
+                                  filters().filter((value) => value !== filter),
+                                )
+                              }
+                            >
+                              <span>{filter}</span>
+                              <X size={12} />
+                            </button>
+                          )}
+                        </For>
+                        <button
+                          class="text-button"
+                          onClick={() => applyFilters([])}
+                        >
+                          Clear filters
+                        </button>
+                      </div>
+                    </Show>
                     <div
                       class="history"
                       ref={(el) => {
                         historyPanel = el;
                       }}
                     >
-                      <Show when={!messages.length || !writable()}>
+                      <Show
+                        when={
+                          (!messages.length && !filters().length) || !writable()
+                        }
+                      >
                         <div class="channel-intro">
                           <div class="hash">
                             <Show
@@ -693,11 +785,15 @@ export default function App() {
                             <strong>
                               {messages.length
                                 ? "Earlier messages"
-                                : "No messages yet"}
+                                : filters().length
+                                  ? "No matching threads"
+                                  : "No messages yet"}
                             </strong>
                             {messages.length
                               ? "Load earlier messages to find the start of these threads."
-                              : "Start the conversation with your team."}
+                              : filters().length
+                                ? "Change or clear the label filters."
+                                : "Start the conversation with your team."}
                           </div>
                         }
                       >
@@ -705,12 +801,20 @@ export default function App() {
                           {(m) => (
                             <MessageRow
                               message={m}
+                              editLabels={editLabels}
+                              filter={addFilter}
                               active={thread()?.id === m.id}
                               canReply={writable()}
                               person={person}
                               replies={replies}
                               open={(message) =>
-                                selectChannel(selected(), message.id)
+                                navigate(
+                                  channelHash(
+                                    selected(),
+                                    message.id,
+                                    filters(),
+                                  ),
+                                )
                               }
                             />
                           )}
@@ -748,7 +852,7 @@ export default function App() {
                           <span class="thread-channel">{channelName()}</span>
                         </div>
                         <CopyLink
-                          hash={channelHash(selected(), t().id)}
+                          hash={channelHash(selected(), t().id, filters())}
                           label="Copy thread link"
                           onError={setError}
                         />
@@ -764,6 +868,8 @@ export default function App() {
                       <div class="history" ref={threadPanel}>
                         <MessageRow
                           message={t()}
+                          editLabels={editLabels}
+                          filter={addFilter}
                           threaded
                           person={person}
                           replies={replies}
@@ -848,19 +954,35 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-label={
-              dialog() === "quick"
-                ? "Quick switcher"
-                : dialog() === "channel"
-                  ? "Create a channel"
-                  : dialog() === "members"
-                    ? "Members"
-                    : "Channel settings"
+              dialog() === "labels"
+                ? "Thread labels"
+                : dialog() === "filters"
+                  ? "Filter by label"
+                  : dialog() === "quick"
+                    ? "Quick switcher"
+                    : dialog() === "channel"
+                      ? "Create a channel"
+                      : dialog() === "members"
+                        ? "Members"
+                        : "Channel settings"
             }
           >
             <Show when={error()}>
               <div class="notice" role="alert">
                 {error()}
               </div>
+            </Show>
+            <Show when={dialog() === "labels" || dialog() === "filters"}>
+              <LabelDialog
+                message={dialog() === "labels" ? labelTarget() : undefined}
+                writable={writable()}
+                person={person}
+                filters={filters()}
+                apply={applyFilters}
+                busy={busy()}
+                run={run}
+                close={closeDialog}
+              />
             </Show>
             <Show when={dialog() === "quick"}>
               <QuickSwitcher
@@ -897,7 +1019,9 @@ export default function App() {
                 <ChannelSettings
                   channel={current()}
                   title={channelName()}
-                  lastMessage={messages.at(-1)?.id}
+                  lastMessage={
+                    filters().length ? undefined : messages.at(-1)?.id
+                  }
                   writable={writable()}
                   canManage={canManage()}
                   busy={busy()}

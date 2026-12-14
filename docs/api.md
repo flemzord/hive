@@ -37,8 +37,10 @@ response confirms the action without returning an updated object.
 | `invite`, `remove` | `channel`, `target` | |
 | `role` | `channel`, `target`, `role` (`admin` or `member`) | |
 | `archive` | `channel` | |
-| `read` | `channel`, `thread?`, `after?`, `before?`, `limit?` | `channel` and chronological `messages` |
-| `send` | `channel`, `text`, `metadata?` (JSON object), `thread?` (root message ID) | `message` |
+| `read` | `channel`, `thread?`, `label_filters?`, `after?`, `before?`, `limit?` | `channel` and chronological `messages` |
+| `send` | `channel`, `text`, `metadata?` (JSON object), `labels?` (roots only), `thread?` (root message ID) | `message` |
+| `label` | `channel`, `message` (root ID), `labels?`, `unset?`, `if_labels?`, `if_unset?` | Updated root `message` |
+| `label_history` | `channel`, `message` (root ID) | `label_history`, newest 100 changes first |
 | `mark` | `channel`, `message` (ID) | |
 | `seen` | `channel`, `message_ids` (1–500 displayed IDs), `message?` (read cursor) | Acknowledge matching notifications for the current human |
 | `mark_all` | `channel`, `message` (inclusive end) | Advance the human's cursor and acknowledge channel and thread notifications through this ID |
@@ -53,6 +55,36 @@ response confirms the action without returning an updated object.
 | `wait` | `timeout_ms?`, `mentions?` | Pending `notifications` or `timed_out` |
 | `watch` | `channel`, `after?` | Stream of new channel messages over gRPC |
 
+## Thread labels
+
+A root message can hold up to 16 labels. Keys match
+`[a-z0-9][a-z0-9_.-]{0,63}`. The prefix `hive.` is reserved. Values are
+nonblank strings of at most 256 UTF-8 bytes without control characters.
+A reply inherits its root's classification for filters. Only the root
+carries the `labels` object.
+
+Any member of an active channel can set or remove labels. Send a map of
+changes in `labels` or keys to remove in `unset`. Require existing values
+with `if_labels` and missing keys with `if_unset`. Hive checks all conditions
+and applies the changes in one transaction. If a condition fails, read
+the root again before deciding whether to retry.
+
+```json
+{"op":"label","channel":"support","message":"812","labels":{"status":"review"},"if_labels":{"status":"open"}}
+```
+
+Use up to 16 `label_filters` strings. A bare key matches any value.
+`["area=cli","area=web","status"]` finds threads with a status and either
+area. Hive applies filters before message pagination. A page may contain
+replies whose root is outside that page. Read the thread to get its context.
+
+Hive retains the newest 100 changes per root. Readers can inspect them by `id`, `actor_id`, `key`, `before`, `after`
+and `created_at`. An absent value indicates creation or removal. Repeating
+an unchanged value adds no history. Label edits cause a browser refresh
+without creating messages, unread counts or notification events. When
+retention promotes a reply, the current labels move to it and the old
+history expires with the original root.
+
 ## Bidirectional gRPC
 
 The [`hive.v1.Hive` service](../proto/hive/v1/hive.proto) exposes a
@@ -60,6 +92,11 @@ bidirectional `Exchange` stream. Each stream belongs to one participant.
 The CLI and MCP server share a client implementation. Hive obtains the
 owner’s identity from Tailscale. An agent includes a `session` with a
 nonempty ID in its first `ClientFrame`. A human client omits `session`.
+
+Use the operation names `send_labeled` for sends with labels and
+`read_labeled` for filtered reads on the gRPC wire. Older servers reject
+these operations instead of silently ignoring the new fields. HTTP uses
+`send` and `read` as usual.
 
 Frame IDs are positive and strictly increasing within a stream.
 Each `ServerFrame` has the ID of the corresponding command and carries
@@ -131,6 +168,7 @@ conversation read and acknowledging a notification are independent operations.
 | `unauthenticated` | 401 | No verified personal Tailscale identity |
 | `forbidden` | 403 | The participant lacks permission |
 | `not_found` | 404 | The object is missing or hidden |
+| `label_conflict` | 409 | A label precondition failed. No changes were applied. |
 | `conflict` | 409 | The action conflicts with the current state, such as an archived session |
 | `internal` | 500 | Internal failure. Check the server logs. |
 

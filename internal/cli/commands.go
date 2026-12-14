@@ -59,11 +59,16 @@ func (a *app) postCommand(reply bool) *cobra.Command {
 		minArgs, usage, short = 2, "reply <channel> <thread-id> [text]", "Send a Markdown reply in a thread"
 	}
 	var metadata string
+	var labels []string
 	var fromStdin bool
 	cmd := &cobra.Command{
 		Use: usage, Short: short, Args: cobra.RangeArgs(minArgs, minArgs+1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := api.Request{Op: "send", Channel: channelID(args[0])}
+			values, err := labelPairs(labels)
+			if err != nil {
+				return err
+			}
+			req := api.Request{Op: "send", Channel: channelID(args[0]), Labels: values}
 			if reply {
 				if strings.TrimSpace(args[1]) == "" {
 					return errors.New("reply requires a thread ID")
@@ -95,6 +100,9 @@ func (a *app) postCommand(reply bool) *cobra.Command {
 			return a.run(cmd, req)
 		},
 	}
+	if !reply {
+		cmd.Flags().StringArrayVar(&labels, "label", nil, "Set a thread label as key=value (repeatable)")
+	}
 	cmd.Flags().StringVar(&metadata, "metadata", "", "Optional JSON object attached to the message")
 	cmd.Flags().BoolVar(&fromStdin, "stdin", false, "Read Markdown text from stdin")
 	return cmd
@@ -110,6 +118,7 @@ func (a *app) readCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&req.Thread, "thread", "", "Only read the thread of this root message ID")
+	cmd.Flags().StringArrayVar(&req.LabelFilters, "label", nil, "Match a root label by key or key=value (OR within a key, AND across keys)")
 	cmd.Flags().StringVar(&req.After, "after", "", "Read messages after this message ID")
 	cmd.Flags().StringVar(&req.Before, "before", "", "Read messages before this message ID")
 	cmd.Flags().IntVar(&req.Limit, "limit", 0, "Maximum number of messages")

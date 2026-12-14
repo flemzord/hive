@@ -168,7 +168,7 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	}
 
 	const metadata = `{"run":9007199254740993}`
-	question := cli("alice", "send", channel.ID, "Ready?", "--metadata", metadata).Message
+	question := cli("alice", "send", channel.ID, "Ready?", "--metadata", metadata, "--label", "status=open").Message
 	if question == nil || question.ID == "" || question.AuthorID == human.ID || question.AuthorID == bruno.ID {
 		t.Fatalf("expected distinct authors for the human and each agent, got %+v", question)
 	}
@@ -182,6 +182,30 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	}).Message
 	if reply == nil || reply.AuthorID != bruno.ID || reply.Thread != question.ID || string(reply.Metadata) != metadata {
 		t.Fatalf("expected a reply by the same agent with exact metadata, got %+v", reply)
+	}
+
+	// The human CLI and the agent's MCP session edit the same root.
+	updated := tool(brunoMCP, "hive_label", map[string]any{
+		"channel": channel.ID, "message": question.ID,
+		"labels":    map[string]string{"status": "review"},
+		"if_labels": map[string]string{"status": "open"},
+	}).Message
+	if updated == nil || updated.Labels["status"] != "review" || string(updated.Metadata) != metadata {
+		t.Fatalf("unexpected labeled message: %+v", updated)
+	}
+	if stale := cli("alice", "read", channel.ID, "--label", "status=open"); len(stale.Messages) != 0 {
+		t.Fatalf("old filter still matched: %+v", stale)
+	}
+	cli("alice", "--human", "label", channel.ID, question.ID, "area=cli", "--if-unset", "area")
+	filtered := tool(brunoMCP, "hive_read", map[string]any{
+		"channel": channel.ID, "label_filters": []string{"area=cli", "status=review"},
+	})
+	if len(filtered.Messages) != 2 || filtered.Messages[1].ID != reply.ID || len(filtered.Messages[1].Labels) != 0 {
+		t.Fatalf("expected filtered thread: %+v", filtered)
+	}
+	changes := tool(brunoMCP, "hive_label_history", map[string]any{"channel": channel.ID, "message": question.ID}).LabelHistory
+	if len(changes) != 3 || changes[0].ActorID != human.ID || changes[1].ActorID != bruno.ID || changes[1].Before != "open" {
+		t.Fatalf("unexpected label history: %+v", changes)
 	}
 
 	history := cli("alice", "--human", "read", channel.ID, "--thread", question.ID)

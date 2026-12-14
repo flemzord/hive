@@ -16,9 +16,18 @@ func days[T, U int | int64](p *U) *T {
 }
 
 func EncodeRequest(q api.Request) *pb.Request {
-	return &pb.Request{
+	// Older servers ignore unknown protobuf fields. Use distinct operations
+	// so they cannot silently publish an unlabeled root or ignore a filter.
+	if q.Op == "send" && len(q.Labels) > 0 {
+		q.Op = "send_labeled"
+	}
+	if q.Op == "read" && len(q.LabelFilters) > 0 {
+		q.Op = "read_labeled"
+	}
+	return &pb.Request{Op: q.Op,
 		EventKind: q.EventKind, MaxAgeMs: q.MaxAgeMS, MessageIds: q.MessageIDs,
-		Op: q.Op, Channel: q.Channel, Name: q.Name, Private: q.Private,
+		Labels: q.Labels, LabelFilters: q.LabelFilters, Unset: q.Unset, IfLabels: q.IfLabels, IfUnset: q.IfUnset,
+		Channel: q.Channel, Name: q.Name, Private: q.Private,
 		Target: q.Target, Role: q.Role, Text: q.Text,
 		Metadata: q.Metadata, Thread: q.Thread, Message: q.Message, Notification: q.Notification,
 		Level: q.Level, Status: q.Status, RetentionDays: days[int64](q.RetentionDays),
@@ -27,9 +36,18 @@ func EncodeRequest(q api.Request) *pb.Request {
 }
 
 func DecodeRequest(q *pb.Request) api.Request {
+	op := q.Op
+	if op == "send_labeled" && len(q.Labels) > 0 {
+		op = "send"
+	}
+	if op == "read_labeled" && len(q.LabelFilters) > 0 {
+		op = "read"
+	}
 	return api.Request{
+		Op:        op,
 		EventKind: q.EventKind, MaxAgeMS: q.MaxAgeMs, MessageIDs: q.MessageIds,
-		Op: q.Op, Channel: q.Channel, Name: q.Name, Private: q.Private,
+		Labels: q.Labels, LabelFilters: q.LabelFilters, Unset: q.Unset, IfLabels: q.IfLabels, IfUnset: q.IfUnset,
+		Channel: q.Channel, Name: q.Name, Private: q.Private,
 		Target: q.Target, Role: q.Role, Text: q.Text,
 		Metadata: q.Metadata, Thread: q.Thread, Message: q.Message, Notification: q.Notification,
 		Level: q.Level, Status: q.Status, RetentionDays: days[int](q.RetentionDays),
@@ -58,15 +76,18 @@ func decodeChannel(c *pb.Channel) api.Channel {
 }
 
 func encodeMessage(m api.Message) *pb.Message {
-	return &pb.Message{Id: m.ID, ChannelId: m.ChannelID, AuthorId: m.AuthorID, Thread: m.Thread, Text: m.Text, Metadata: m.Metadata, CreatedAt: m.CreatedAt}
+	return &pb.Message{Labels: m.Labels, Id: m.ID, ChannelId: m.ChannelID, AuthorId: m.AuthorID, Thread: m.Thread, Text: m.Text, Metadata: m.Metadata, CreatedAt: m.CreatedAt}
 }
 
 func decodeMessage(m *pb.Message) api.Message {
-	return api.Message{ID: m.GetId(), ChannelID: m.GetChannelId(), AuthorID: m.GetAuthorId(), Thread: m.GetThread(), Text: m.GetText(), Metadata: m.GetMetadata(), CreatedAt: m.GetCreatedAt()}
+	return api.Message{Labels: m.GetLabels(), ID: m.GetId(), ChannelID: m.GetChannelId(), AuthorID: m.GetAuthorId(), Thread: m.GetThread(), Text: m.GetText(), Metadata: m.GetMetadata(), CreatedAt: m.GetCreatedAt()}
 }
 
 func EncodeResult(r api.Result) *pb.Result {
 	out := &pb.Result{Cursor: r.Cursor, HasMore: r.HasMore, Truncated: r.Truncated, TimedOut: r.TimedOut, RetentionDays: int64(r.RetentionDays)}
+	for _, v := range r.LabelHistory {
+		out.LabelHistory = append(out.LabelHistory, &pb.LabelChange{Id: v.ID, ActorId: v.ActorID, Key: v.Key, Before: v.Before, After: v.After, CreatedAt: v.CreatedAt})
+	}
 	if r.Me != nil {
 		out.Me = encodeParticipant(*r.Me)
 	}
@@ -93,6 +114,9 @@ func EncodeResult(r api.Result) *pb.Result {
 
 func DecodeResult(r *pb.Result) api.Result {
 	out := api.Result{Cursor: r.Cursor, HasMore: r.HasMore, Truncated: r.Truncated, TimedOut: r.TimedOut, RetentionDays: int(r.RetentionDays)}
+	for _, v := range r.LabelHistory {
+		out.LabelHistory = append(out.LabelHistory, api.LabelChange{ID: v.Id, ActorID: v.ActorId, Key: v.Key, Before: v.Before, After: v.After, CreatedAt: v.CreatedAt})
+	}
 	if r.Me != nil {
 		p := decodeParticipant(r.Me)
 		out.Me = &p

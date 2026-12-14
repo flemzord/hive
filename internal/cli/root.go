@@ -62,7 +62,7 @@ func New(version string, dial DialFunc) *cobra.Command {
 		a.action("state", "Show workspace state for this participant", cobra.NoArgs, op("state")),
 		a.action("join <channel>", "Join a public channel", cobra.ExactArgs(1), channelOp("join")),
 		a.action("leave <channel>", "Leave a channel", cobra.ExactArgs(1), channelOp("leave")),
-		a.postCommand(false), a.postCommand(true), a.readCommand(), a.watchCommand(), a.eventsCommand(), a.inboxCommand(), a.waitCommand(),
+		a.postCommand(false), a.postCommand(true), a.readCommand(), a.labelCommand(), a.watchCommand(), a.eventsCommand(), a.inboxCommand(), a.waitCommand(),
 		a.action("ack <notification-id>", "Acknowledge a notification", cobra.ExactArgs(1), func(args []string) api.Request {
 			return api.Request{Op: "ack", Notification: args[0]}
 		}),

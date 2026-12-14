@@ -57,6 +57,11 @@ message Request {
   string event_kind = 21;
   optional int64 max_age_ms = 22;
   repeated string message_ids = 23;
+  map<string, string> labels = 24;
+  repeated string label_filters = 25;
+  repeated string unset = 26;
+  map<string, string> if_labels = 27;
+  repeated string if_unset = 28;
 }
 
 message Result {
@@ -72,6 +77,16 @@ message Result {
   string cursor = 10;
   bool has_more = 11;
   bool truncated = 12;
+  repeated LabelChange label_history = 13;
+}
+
+message LabelChange {
+  string id = 1;
+  string actor_id = 2;
+  string key = 3;
+  string before = 4;
+  string after = 5;
+  string created_at = 6;
 }
 
 message Participant {
@@ -112,6 +127,7 @@ message Message {
   string text = 5;
   bytes metadata = 6;
   string created_at = 7;
+  map<string, string> labels = 8;
 }
 
 message Notification {

@@ -34,7 +34,22 @@ func page(n int) (int, error) {
 	return n, nil
 }
 
-const messageColumns = "m.id,m.conversation,m.author,m.parent,m.body,m.metadata,m.created"
+const messageColumns = `m.id,m.conversation,m.author,m.parent,m.body,m.metadata,m.created,
+ CASE WHEN m.parent=0 THEN (SELECT json_group_object(key,value) FROM thread_labels WHERE root=m.id) ELSE '{}' END`
+
+type storedLabels map[string]string
+
+func (l *storedLabels) Scan(value any) error {
+	text, ok := value.(string)
+	if !ok {
+		return errors.New("expected JSON labels")
+	}
+	if text == "{}" {
+		*l = nil
+		return nil
+	}
+	return json.Unmarshal([]byte(text), l)
+}
 
 type storedMessage struct {
 	api.Message
@@ -43,7 +58,7 @@ type storedMessage struct {
 }
 
 func (m *storedMessage) columns() []any {
-	return []any{&m.id, &m.ChannelID, &m.AuthorID, &m.parent, &m.Text, &m.metadata, &m.created}
+	return []any{&m.id, &m.ChannelID, &m.AuthorID, &m.parent, &m.Text, &m.metadata, &m.created, (*storedLabels)(&m.Labels)}
 }
 func (m storedMessage) value() api.Message {
 	v := m.Message
@@ -66,6 +81,14 @@ func (c *command) read(ch conversation, r api.Request) ([]api.Message, error) {
 	}
 	q := "SELECT " + messageColumns + " FROM messages m WHERE m.conversation=?"
 	args := []any{ch.v.ID}
+	if len(r.LabelFilters) > 0 {
+		filter, params, err := labelFilter(r.LabelFilters)
+		if err != nil {
+			return nil, err
+		}
+		q += filter
+		args = append(args, params...)
+	}
 	if r.Thread != "" {
 		v, err := bound(r.Thread)
 		if err != nil || v == 0 {
@@ -160,6 +183,9 @@ func (c *command) send(ch conversation, r api.Request) (api.Message, error) {
 	var parent int64
 	var err error
 	if r.Thread != "" {
+		if len(r.Labels) > 0 {
+			return zero, invalid("labels belong to the thread root")
+		}
 		parent, err = bound(r.Thread)
 		if err != nil {
 			return zero, err
@@ -193,6 +219,11 @@ func (c *command) send(ch conversation, r api.Request) (api.Message, error) {
 	}
 	if days > 0 {
 		c.schedule(time.UnixMilli(c.now.UnixMilli() + int64(days)*86400000))
+	}
+	if len(r.Labels) > 0 {
+		if err = c.applyLabels(&msg, id, r); err != nil {
+			return zero, err
+		}
 	}
 	if err = c.notify(ch, msg, parent, id); err != nil {
 		return zero, err

@@ -30,6 +30,7 @@ export interface Message {
   thread?: string;
   text: string;
   metadata?: unknown;
+  labels?: Record<string, string>;
   created_at: string;
 }
 export interface Notification {
@@ -37,7 +38,16 @@ export interface Notification {
   kind: string;
   message: Message;
 }
+export interface LabelChange {
+  id: string;
+  actor_id: string;
+  key: string;
+  before?: string;
+  after?: string;
+  created_at: string;
+}
 export interface Result {
+  label_history?: LabelChange[];
   me?: Participant;
   participants?: Participant[];
   channels?: Channel[];
@@ -48,6 +58,11 @@ export interface Result {
   retention_days?: number;
 }
 export type Request = {
+  labels?: Record<string, string>;
+  label_filters?: string[];
+  unset?: string[];
+  if_labels?: Record<string, string>;
+  if_unset?: string[];
   op: string;
   channel?: string;
   name?: string;

@@ -1,4 +1,5 @@
-import { Show } from "solid-js";
+import { Tag } from "lucide-solid";
+import { For, Show } from "solid-js";
 import type { Message, Participant } from "./api";
 import { displayTime, safeMarkdown } from "./format";
 import { Avatar } from "./Avatar";
@@ -6,6 +7,8 @@ export function MessageRow(props: {
   message: Message;
   threaded?: boolean;
   active?: boolean;
+  editLabels?: (message: Message) => void;
+  filter?: (label: string) => void;
   canReply?: boolean;
   person: (id: string) => Participant | undefined;
   replies: (id: string) => Message[];
@@ -54,20 +57,48 @@ export function MessageRow(props: {
             <pre>{JSON.stringify(props.message.metadata, null, 2)}</pre>
           </details>
         </Show>
-        <Show when={!props.threaded}>
+        <Show when={!props.message.thread && props.message.labels}>
+          <div class="label-list">
+            <For each={Object.entries(props.message.labels || {})}>
+              {([key, value]) => (
+                <button
+                  class="label-chip"
+                  title={`Filter by ${key}=${value}`}
+                  onClick={() => props.filter?.(key + "=" + value)}
+                >
+                  <span>
+                    <strong>{key}</strong>={value}
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={!props.message.thread}>
           <div class="message-actions">
-            <button
-              class="text-button"
-              onClick={() => {
-                props.open(props.message);
-              }}
-            >
-              {!props.canReply
-                ? "View thread"
-                : props.replies(props.message.id).length
-                  ? `${props.replies(props.message.id).length} ${props.replies(props.message.id).length === 1 ? "reply" : "replies"}`
-                  : "Reply in thread"}
-            </button>
+            <Show when={!props.threaded}>
+              <button
+                class="text-button"
+                onClick={() => {
+                  props.open(props.message);
+                }}
+              >
+                {!props.canReply
+                  ? "View thread"
+                  : props.replies(props.message.id).length
+                    ? `${props.replies(props.message.id).length} ${props.replies(props.message.id).length === 1 ? "reply" : "replies"}`
+                    : "Reply in thread"}
+              </button>
+            </Show>
+            <Show when={props.editLabels}>
+              <button
+                class="text-button message-labels"
+                onClick={() => props.editLabels?.(props.message)}
+              >
+                <Tag size={13} />
+                Labels
+              </button>
+            </Show>
           </div>
         </Show>
       </div>

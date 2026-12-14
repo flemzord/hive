@@ -527,3 +527,50 @@ test("mention listeners appear and disappear without a page reload", async ({
   await expect(badge).toHaveCount(0);
   await expect(members.getByText("Reviewer", { exact: true })).toBeVisible();
 });
+
+test("labels follow thread links, retain history and keep hidden notifications unread", async ({
+  workspace: { url, cli },
+  page,
+}) => {
+  const ch = cli("alice", "", "channels", "create", "triage").channel!;
+  cli("bruno", "", "join", ch.id);
+  await page.goto(new URL(`#/channel/${ch.id}`, url).href);
+  await page.getByLabel("Write a message").fill("Reproduce timeout");
+  await page.getByLabel("Add message label").click();
+  await page.getByLabel("Label key 1").fill("status");
+  await page.getByLabel("Label value 1").fill("open");
+  await page.getByLabel("Send message").click();
+  const root = page
+    .getByRole("article")
+    .filter({ hasText: "Reproduce timeout" });
+  await root.getByTitle("Filter by status=open").click();
+  await expect(page.getByText("Clear filters")).toBeVisible();
+  const shared = page.url();
+  await page.reload();
+  await expect(root).toBeVisible();
+  cli("bruno", "", "send", ch.id, "@alice unrelated");
+  cli("bruno", "", "send", ch.id, "@alice matching", "--label", "status=open");
+  await expect(page.getByText(/matching/)).toBeVisible();
+  await expect(page.getByText(/unrelated/)).toHaveCount(0);
+  await expect
+    .poll(() =>
+      cli("alice", "", "inbox").notifications?.map((n) => n.message.text),
+    )
+    .toEqual(["@alice unrelated"]);
+  expect(cli("alice", "", "read", ch.id).channel?.unread).toBe(2);
+  await root.getByText("Reply in thread").click();
+  await expect(page.locator(".thread")).toBeVisible();
+  await page.getByLabel("Close thread").click();
+  await expect(page).toHaveURL(shared);
+  await root.getByRole("button", { name: "Labels" }).click();
+  await page.getByLabel("Label value 1").fill("done");
+  await page.getByRole("button", { name: "Save labels" }).click();
+  await expect(root).toHaveCount(0);
+  await page.getByText("Clear filters").click();
+  await root.getByRole("button", { name: "Labels" }).click();
+  await page.getByText("Label history").click();
+  await expect(page.getByRole("dialog")).toContainText("open → done");
+  await page.getByLabel("Remove label 1").click();
+  await page.getByRole("button", { name: "Save labels" }).click();
+  await expect(root.locator(".label-chip")).toHaveCount(0);
+});

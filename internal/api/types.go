@@ -18,31 +18,46 @@ type Session struct {
 }
 
 type Request struct {
-	EventKind     string          `json:"event_kind,omitempty"`
-	MaxAgeMS      *int64          `json:"max_age_ms,omitempty"`
-	Op            string          `json:"op"`
-	Channel       string          `json:"channel,omitempty"`
-	Name          string          `json:"name,omitempty"`
-	Private       bool            `json:"private,omitempty"`
-	Target        string          `json:"target,omitempty"`
-	Role          string          `json:"role,omitempty"`
-	Text          string          `json:"text,omitempty"`
-	Metadata      json.RawMessage `json:"metadata,omitempty"`
-	Thread        string          `json:"thread,omitempty"`
-	Message       string          `json:"message,omitempty"`
-	MessageIDs    []string        `json:"message_ids,omitempty"`
-	Notification  string          `json:"notification,omitempty"`
-	Level         string          `json:"level,omitempty"`
-	Status        string          `json:"status,omitempty"`
-	RetentionDays *int            `json:"retention_days,omitempty"`
-	After         string          `json:"after,omitempty"`
-	Before        string          `json:"before,omitempty"`
-	Limit         int             `json:"limit,omitempty"`
-	TimeoutMS     int             `json:"timeout_ms,omitempty"`
-	Mentions      bool            `json:"mentions,omitempty"`
+	Labels        map[string]string `json:"labels,omitempty"`
+	LabelFilters  []string          `json:"label_filters,omitempty"`
+	Unset         []string          `json:"unset,omitempty"`
+	IfLabels      map[string]string `json:"if_labels,omitempty"`
+	IfUnset       []string          `json:"if_unset,omitempty"`
+	EventKind     string            `json:"event_kind,omitempty"`
+	MaxAgeMS      *int64            `json:"max_age_ms,omitempty"`
+	Op            string            `json:"op"`
+	Channel       string            `json:"channel,omitempty"`
+	Name          string            `json:"name,omitempty"`
+	Private       bool              `json:"private,omitempty"`
+	Target        string            `json:"target,omitempty"`
+	Role          string            `json:"role,omitempty"`
+	Text          string            `json:"text,omitempty"`
+	Metadata      json.RawMessage   `json:"metadata,omitempty"`
+	Thread        string            `json:"thread,omitempty"`
+	Message       string            `json:"message,omitempty"`
+	MessageIDs    []string          `json:"message_ids,omitempty"`
+	Notification  string            `json:"notification,omitempty"`
+	Level         string            `json:"level,omitempty"`
+	Status        string            `json:"status,omitempty"`
+	RetentionDays *int              `json:"retention_days,omitempty"`
+	After         string            `json:"after,omitempty"`
+	Before        string            `json:"before,omitempty"`
+	Limit         int               `json:"limit,omitempty"`
+	TimeoutMS     int               `json:"timeout_ms,omitempty"`
+	Mentions      bool              `json:"mentions,omitempty"`
+}
+
+type LabelChange struct {
+	ID        string `json:"id"`
+	ActorID   string `json:"actor_id"`
+	Key       string `json:"key"`
+	Before    string `json:"before,omitempty"`
+	After     string `json:"after,omitempty"`
+	CreatedAt string `json:"created_at"`
 }
 
 type Result struct {
+	LabelHistory  []LabelChange  `json:"label_history,omitempty"`
 	Cursor        string         `json:"cursor,omitempty"`
 	HasMore       bool           `json:"has_more,omitempty"`
 	Truncated     bool           `json:"truncated,omitempty"`
@@ -85,13 +100,14 @@ type Channel struct {
 }
 
 type Message struct {
-	ID        string          `json:"id"`
-	ChannelID string          `json:"channel_id"`
-	AuthorID  string          `json:"author_id"`
-	Thread    string          `json:"thread,omitempty"`
-	Text      string          `json:"text"`
-	Metadata  json.RawMessage `json:"metadata,omitempty"`
-	CreatedAt string          `json:"created_at"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	ID        string            `json:"id"`
+	ChannelID string            `json:"channel_id"`
+	AuthorID  string            `json:"author_id"`
+	Thread    string            `json:"thread,omitempty"`
+	Text      string            `json:"text"`
+	Metadata  json.RawMessage   `json:"metadata,omitempty"`
+	CreatedAt string            `json:"created_at"`
 }
 
 type Notification struct {

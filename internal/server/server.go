@@ -165,7 +165,7 @@ func writeError(w http.ResponseWriter, e *api.Error) {
 		status = http.StatusForbidden
 	case "not_found":
 		status = http.StatusNotFound
-	case "conflict":
+	case "conflict", "label_conflict":
 		status = http.StatusConflict
 	}
 	writeJSON(w, status, e)
@@ -214,7 +214,7 @@ func (s *Server) run(ctx context.Context, id api.Identity, q api.Request, start 
 	out, err = s.db.Do(ctx, id, q)
 	if err == nil {
 		switch q.Op {
-		case "state", "read", "inbox", "events":
+		case "state", "read", "inbox", "events", "label_history":
 		default:
 			s.notify()
 		}

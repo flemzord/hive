@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/flemzord/hive/internal/api"
@@ -85,5 +86,87 @@ func TestToolCallsExposeDataAndBusinessErrors(t *testing.T) {
 	})
 	if err != nil || !res.IsError {
 		t.Fatalf("expected a reply without a thread ID to fail, got %#v and %v", res, err)
+	}
+}
+
+func TestThreadLabelTools(t *testing.T) {
+	calls := make(chan api.Request, 4)
+	server := mcp.New("test", func(_ context.Context, req api.Request) (api.Result, error) {
+		calls <- req
+		if req.Op == "label" {
+			return api.Result{}, &api.Error{Code: "label_conflict", Message: "status changed"}
+		}
+		return api.Result{}, nil
+	})
+	st, ct := sdk.NewInMemoryTransports()
+	ss, err := server.Connect(t.Context(), st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want api.Request
+	}{
+		{
+			"hive_send",
+			map[string]any{"channel": "review", "text": "Review", "labels": map[string]string{"status": "open"}},
+			api.Request{Op: "send", Channel: "review", Text: "Review", Labels: map[string]string{"status": "open"}},
+		},
+		{
+			"hive_read",
+			map[string]any{"channel": "review", "label_filters": []string{"type", "status=open"}},
+			api.Request{Op: "read", Channel: "review", LabelFilters: []string{"type", "status=open"}},
+		},
+		{
+			"hive_label",
+			map[string]any{
+				"channel": "review", "message": "42",
+				"labels": map[string]string{"status": "closed"}, "unset": []string{"owner"},
+				"if_labels": map[string]string{"status": "open"}, "if_unset": []string{"priority"},
+			},
+			api.Request{
+				Op: "label", Channel: "review", Message: "42",
+				Labels: map[string]string{"status": "closed"}, Unset: []string{"owner"},
+				IfLabels: map[string]string{"status": "open"}, IfUnset: []string{"priority"},
+			},
+		},
+		{
+			"hive_label_history",
+			map[string]any{"channel": "review", "message": "42"},
+			api.Request{Op: "label_history", Channel: "review", Message: "42"},
+		},
+	} {
+		result, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: tc.name, Arguments: tc.args})
+		if err != nil || result.IsError != (tc.name == "hive_label") {
+			t.Fatalf("%s: %#v %v", tc.name, result, err)
+		}
+		if result.IsError {
+			var conflict api.Error
+			if json.Unmarshal([]byte(result.Content[0].(*sdk.TextContent).Text), &conflict) != nil || conflict.Code != "label_conflict" {
+				t.Fatalf("unexpected conflict: %v", result.Content)
+			}
+		}
+		select {
+		case got := <-calls:
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("%s: got %#v, want %#v", tc.name, got, tc.want)
+			}
+		default:
+			t.Fatalf("missing request for %s", tc.name)
+		}
+	}
+	res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{
+		Name:      "hive_reply",
+		Arguments: map[string]any{"channel": "review", "thread": "42", "text": "Reply", "labels": map[string]string{"status": "open"}},
+	})
+	if err != nil || !res.IsError || len(calls) != 0 {
+		t.Fatalf("expected reply labels to be rejected: %#v %v", res, err)
 	}
 }

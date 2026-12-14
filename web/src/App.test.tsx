@@ -744,3 +744,193 @@ it("displays a one-day workspace retention policy in the singular", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
   expect(screen.getByText(/1 day\./)).toBeTruthy();
 });
+
+describe("Conversation labels", () => {
+  it("applies a saved label to the open thread without waiting for SSE", async () => {
+    history.replaceState(null, "", "#/channel/c1/thread/1");
+    render(() => <App />);
+    await screen.findByLabelText("Close thread");
+    Events.current.onerror?.();
+    const thread = document.querySelector(".thread")!;
+    fireEvent.click(thread.querySelector(".message-labels")!);
+    fireEvent.input(screen.getByLabelText("Label key 1"), {
+      target: { value: "area" },
+    });
+    fireEvent.input(screen.getByLabelText("Label value 1"), {
+      target: { value: "web" },
+    });
+    vi.mocked(action).mockResolvedValueOnce({
+      message: { ...message, labels: { area: "web" } },
+    });
+    fireEvent.click(screen.getByText("Save labels"));
+    await waitFor(() =>
+      expect(thread.querySelector(".label-chip")?.textContent).toBe("area=web"),
+    );
+  });
+
+  it("uses channel filters in links, history and server reads", async () => {
+    render(() => <App />);
+    await screen.findByText("Hello");
+    fireEvent.click(screen.getByLabelText("Filter by label"));
+    fireEvent.input(screen.getByLabelText("Label key 1"), {
+      target: { value: "area" },
+    });
+    fireEvent.input(screen.getByLabelText("Label value 1"), {
+      target: { value: "A & B=x" },
+    });
+    fireEvent.click(screen.getByText("Add filter"));
+    fireEvent.input(screen.getByLabelText("Label key 2"), {
+      target: { value: "priority" },
+    });
+    fireEvent.click(screen.getByText("Apply filters"));
+    const query = "?label=area%3DA+%26+B%3Dx&label=priority";
+    expect(location.hash).toBe("#/channel/c1" + query);
+    await screen.findByText("Hello");
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({
+        op: "read",
+        channel: "c1",
+        label_filters: ["area=A & B=x", "priority"],
+      }),
+    );
+    fireEvent.click(screen.getByText("Reply in thread"));
+    await screen.findByText("Thread");
+    expect(location.hash).toBe("#/channel/c1/thread/1" + query);
+    fireEvent.click(screen.getByLabelText("Close thread"));
+    expect(location.hash).toBe("#/channel/c1" + query);
+    fireEvent.click(screen.getByText("Clear filters"));
+    expect(location.hash).toBe("#/channel/c1");
+    history.back();
+    await screen.findByText("Clear filters");
+    expect(location.hash).toBe("#/channel/c1" + query);
+    history.forward();
+    await waitFor(() => expect(screen.queryByText("Clear filters")).toBeNull());
+    expect(location.hash).toBe("#/channel/c1");
+  });
+
+  it("preserves filters when loading earlier messages and disables mark-all", async () => {
+    history.replaceState(null, "", "#/channel/c1?label=type%3Dbug");
+    vi.mocked(action).mockImplementation(async (req) => {
+      if (req.op === "state")
+        return {
+          me,
+          participants: [me],
+          channels: [
+            {
+              id: "c1",
+              name: "backend",
+              kind: "public",
+              members: ["alice"],
+              unread: 2,
+            },
+          ],
+        };
+      return {
+        messages: req.before
+          ? [message]
+          : Array.from({ length: 100 }, (_, i) => ({
+              ...message,
+              id: String(i + 2),
+            })),
+      };
+    });
+    render(() => <App />);
+    fireEvent.click(await screen.findByText("Load earlier messages"));
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({ before: "2", label_filters: ["type=bug"] }),
+    );
+    fireEvent.click(screen.getByLabelText("Channel settings"));
+    expect(
+      (
+        screen.getByText(
+          "Mark channel and threads as read",
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("edits only changed keys and keeps the original conditions after a refresh", async () => {
+    let value = "open";
+    vi.mocked(action).mockImplementation(async (req) => {
+      if (req.op === "state")
+        return {
+          me,
+          participants: [me],
+          channels: [
+            {
+              id: "c1",
+              name: "backend",
+              kind: "public",
+              members: ["alice"],
+              unread: 0,
+            },
+          ],
+        };
+      if (req.op === "label") throw new Error("Label conflict");
+      return {
+        messages: [{ ...message, labels: { status: value, area: "web" } }],
+      };
+    });
+    render(() => <App />);
+    fireEvent.click(await screen.findByText("Labels"));
+    fireEvent.input(screen.getByLabelText("Label value 1"), {
+      target: { value: "done" },
+    });
+    fireEvent.click(screen.getByText("Add label"));
+    fireEvent.input(screen.getByLabelText("Label key 3"), {
+      target: { value: "priority" },
+    });
+    fireEvent.input(screen.getByLabelText("Label value 3"), {
+      target: { value: "high" },
+    });
+    value = "review";
+    Events.current.onmessage?.();
+    await screen.findByTitle("Filter by status=review");
+    fireEvent.click(screen.getByText("Save labels"));
+    await screen.findByText("Label conflict");
+    expect(action).toHaveBeenCalledWith({
+      op: "label",
+      channel: "c1",
+      message: "1",
+      labels: { status: "done", priority: "high" },
+      unset: [],
+      if_labels: { status: "open" },
+      if_unset: ["priority"],
+    });
+    expect(
+      (screen.getByLabelText("Label value 1") as HTMLInputElement).value,
+    ).toBe("done");
+  });
+
+  it("validates message labels and clears them after a successful send", async () => {
+    render(() => <App />);
+    const input = await screen.findByLabelText("Write a message");
+    fireEvent.input(input, { target: { value: "Fix the build" } });
+    fireEvent.click(screen.getByLabelText("Add message label"));
+    fireEvent.input(screen.getByLabelText("Label key 1"), {
+      target: { value: "hive.kind" },
+    });
+    fireEvent.input(screen.getByLabelText("Label value 1"), {
+      target: { value: "bug" },
+    });
+    fireEvent.click(screen.getByLabelText("Send message"));
+    expect(await screen.findByText(/prefix is reserved/)).toBeTruthy();
+    expect(action).not.toHaveBeenCalledWith(
+      expect.objectContaining({ op: "send" }),
+    );
+    fireEvent.input(screen.getByLabelText("Label key 1"), {
+      target: { value: "type" },
+    });
+    fireEvent.click(screen.getByLabelText("Send message"));
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Label key 1")).toBeNull(),
+    );
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({
+        op: "send",
+        text: "Fix the build",
+        labels: { type: "bug" },
+      }),
+    );
+  });
+});

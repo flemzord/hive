@@ -33,6 +33,11 @@ func (e *Engine) Do(ctx context.Context, id api.Identity, r api.Request) (api.Re
 	return result, nil
 }
 func (c *command) dispatch(r api.Request) (out api.Result, err error) {
+	if (len(r.LabelFilters) > 0 && r.Op != "read") ||
+		(len(r.Labels) > 0 && r.Op != "send" && r.Op != "label") ||
+		(len(r.IfLabels)+len(r.Unset)+len(r.IfUnset) > 0 && r.Op != "label") {
+		return out, invalid("unexpected label fields for operation")
+	}
 	switch r.Op {
 	case "state":
 		p := c.present(c.actor)
@@ -77,7 +82,7 @@ func (c *command) dispatch(r api.Request) (out api.Result, err error) {
 			}
 			return out, c.exec("UPDATE settings SET value=? WHERE key='retention'", *r.RetentionDays)
 		}
-	case "invite", "remove", "archive", "role", "join", "leave", "subscribe", "send", "read", "mark", "seen", "mark_all":
+	case "invite", "remove", "archive", "role", "join", "leave", "subscribe", "send", "read", "label", "label_history", "mark", "seen", "mark_all":
 	default:
 		return out, invalid("unknown operation")
 	}
@@ -96,6 +101,8 @@ func (c *command) dispatch(r api.Request) (out api.Result, err error) {
 			return out, forbidden()
 		}
 		err = c.exec("UPDATE conversations SET retention=? WHERE id=?", r.RetentionDays, ch.v.ID)
+	case "label", "label_history":
+		return c.labelOperation(ch, r)
 	case "send":
 		var m api.Message
 		m, err = c.send(ch, r)

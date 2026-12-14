@@ -1,8 +1,9 @@
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
-import { AtSign, Braces, Send } from "lucide-solid";
+import { AtSign, Braces, Send, Tag } from "lucide-solid";
 import type { Participant, Request } from "./api";
 import { modifierKey } from "./format";
 import "./composer.css";
+import { LabelFields, labelError, type Pair } from "./Labels";
 export function Composer(props: {
   participants?: Participant[];
   listening?: ReadonlySet<string>;
@@ -16,6 +17,7 @@ export function Composer(props: {
   const [text, setText] = createSignal("");
   const [metadata, setMetadata] = createSignal("");
   const [showMetadata, setShowMetadata] = createSignal(false);
+  const [labels, setLabels] = createSignal<Pair[]>([]);
   const [sending, setSending] = createSignal(false);
   const [mention, setMention] = createSignal<{
     start: number;
@@ -131,6 +133,9 @@ export function Composer(props: {
         return;
       }
     }
+    const sentLabels = labels();
+    const invalid = labelError(sentLabels);
+    if (invalid) return props.onError(invalid);
     setSending(true);
     const ok = await props.send({
       op: "send",
@@ -138,6 +143,7 @@ export function Composer(props: {
       text: sentText,
       thread: props.threadId,
       metadata: data,
+      ...(sentLabels.length ? { labels: Object.fromEntries(sentLabels) } : {}),
     });
     if (ok) {
       if (text() === sentText) {
@@ -145,6 +151,7 @@ export function Composer(props: {
         setMention(undefined);
       }
       if (metadata() === sentMetadata) setMetadata("");
+      if (labels() === sentLabels) setLabels([]);
     }
     setSending(false);
   }
@@ -268,6 +275,9 @@ export function Composer(props: {
             onInput={(e) => setMetadata(e.currentTarget.value)}
           />
         </Show>
+        <Show when={labels().length > 0}>
+          <LabelFields rows={labels()} change={setLabels} />
+        </Show>
         <div class="composer-bar">
           <button
             type="button"
@@ -290,6 +300,18 @@ export function Composer(props: {
           >
             <Braces size={16} />
           </button>
+          <Show when={!props.threadId}>
+            <button
+              type="button"
+              class="composer-tool"
+              aria-label="Add message label"
+              title="Add message label"
+              disabled={labels().length >= 16}
+              onClick={() => setLabels([...labels(), ["", ""]])}
+            >
+              <Tag size={16} />
+            </button>
+          </Show>
           <span class="hint">
             Markdown <kbd>{modifierKey} Enter</kbd>
           </span>
