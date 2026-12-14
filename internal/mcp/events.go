@@ -3,6 +3,9 @@ package mcp
 import (
 	"context"
 	"errors"
+	"math"
+	"strings"
+	"time"
 
 	"github.com/flemzord/hive/internal/api"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -72,7 +75,7 @@ func checkEvents(ss *sdk.ServerSession, p sdk.Params) error {
 	return &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "MCP Events requires protocol 2026-07-28 and client opt-in"}
 }
 
-func listEvents(_ context.Context, ss *sdk.ServerSession, p *sdk.ListResourcesParams) (*listEventsResult, error) {
+func listEvents(delivery []string, ss *sdk.ServerSession, p *sdk.ListResourcesParams) (*listEventsResult, error) {
 	if err := checkEvents(ss, p); err != nil {
 		return nil, err
 	}
@@ -87,8 +90,13 @@ func listEvents(_ context.Context, ss *sdk.ServerSession, p *sdk.ListResourcesPa
 	}
 	for _, e := range eventTypes {
 		out.Events = append(out.Events, eventDescriptor{
-			Name: e.name, Description: e.description, Delivery: []string{"poll"},
-			InputSchema:   map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Name: e.name, Description: e.description, Delivery: delivery,
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false,
+				"properties": map[string]any{
+					"channelId": map[string]string{"type": "string", "description": "Exact Hive channel ID. Omit for all channels."},
+				},
+			},
 			PayloadSchema: map[string]any{"type": "object", "properties": properties, "required": required},
 		})
 	}
@@ -109,8 +117,15 @@ func (p *pollParams) request() (api.Request, error) {
 	if q.EventKind == "" {
 		return q, &jsonrpc.Error{Code: -32023, Message: "unknown Hive event"}
 	}
-	if len(p.Arguments) > 0 || (p.Cursor != nil && *p.Cursor == "") || (p.MaxEvents != nil && *p.MaxEvents < 1) || (p.MaxAgeMS != nil && *p.MaxAgeMS < 0) {
-		return q, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "expected no filters, a nonempty cursor or null, positive maxEvents and nonnegative maxAgeMs"}
+	if len(p.Arguments) > 0 {
+		channel, ok := p.Arguments["channelId"].(string)
+		if !ok || len(p.Arguments) != 1 || channel == "" || strings.TrimSpace(channel) != channel {
+			return q, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "expected an optional channelId string"}
+		}
+		q.Channel = channel
+	}
+	if (p.Cursor != nil && *p.Cursor == "") || (p.MaxEvents != nil && *p.MaxEvents < 1) || (p.MaxAgeMS != nil && *p.MaxAgeMS < 0) {
+		return q, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "expected a nonempty cursor or null, positive maxEvents and nonnegative maxAgeMs"}
 	}
 	if p.Cursor != nil {
 		q.After = *p.Cursor
@@ -122,8 +137,47 @@ func (p *pollParams) request() (api.Request, error) {
 	return q, nil
 }
 
-func registerEvents(s *sdk.Server, call callFunc) {
-	if err := sdk.AddReceivingCustomMethod(s, "events/list", listEvents); err != nil {
+func eventError(err error) error {
+	var failure *api.Error
+	if errors.As(err, &failure) {
+		switch failure.Code {
+		case "forbidden", "unauthenticated", "conflict":
+			return &jsonrpc.Error{Code: -32024, Message: "Hive event access denied"}
+		case "invalid":
+			if failure.Message == "unknown operation" {
+				return &jsonrpc.Error{Code: -32026, Message: "update hived to enable MCP Events"}
+			}
+			return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: failure.Message}
+		}
+	}
+	return err
+}
+
+func toOccurrence(name string, n api.Notification) occurrence {
+	m := n.Message
+	data := map[string]string{"notificationId": n.ID, "messageId": m.ID, "channelId": m.ChannelID, "authorId": m.AuthorID}
+	if m.Thread != "" {
+		data["threadId"] = m.Thread
+	}
+	return occurrence{EventID: n.ID, Name: name, Timestamp: m.CreatedAt, Data: data}
+}
+
+// Earlier hived builds ignored channel and timeout fields and omitted Me.
+// Never report an unfiltered page as filtered or loop against those builds.
+func eventCalls(call callFunc) callFunc {
+	return func(ctx context.Context, q api.Request) (api.Result, error) {
+		r, err := call(ctx, q)
+		if err == nil && !r.TimedOut && (r.Me == nil || r.Me.ID == "") {
+			return api.Result{}, &jsonrpc.Error{Code: -32026, Message: "update hived to enable event streaming and filtering"}
+		}
+		return r, err
+	}
+}
+
+func registerEvents(s *sdk.Server, call callFunc, delivery []string) {
+	if err := sdk.AddReceivingCustomMethod(s, "events/list", func(_ context.Context, ss *sdk.ServerSession, p *sdk.ListResourcesParams) (*listEventsResult, error) {
+		return listEvents(delivery, ss, p)
+	}); err != nil {
 		panic(err)
 	}
 	if err := sdk.AddReceivingCustomMethod(s, "events/poll", func(ctx context.Context, ss *sdk.ServerSession, p *pollParams) (*pollResult, error) {
@@ -134,36 +188,34 @@ func registerEvents(s *sdk.Server, call callFunc) {
 		if err != nil {
 			return nil, err
 		}
-		r, err := call(ctx, q)
+		fetch := call
+		if q.Channel != "" {
+			fetch = eventCalls(call)
+		}
+		r, err := fetch(ctx, q)
 		if err != nil {
-			var failure *api.Error
-			if errors.As(err, &failure) {
-				switch failure.Code {
-				case "forbidden", "unauthenticated", "conflict":
-					return nil, &jsonrpc.Error{Code: -32024, Message: "Hive event access denied"}
-				case "invalid":
-					if failure.Message == "unknown operation" {
-						return nil, &jsonrpc.Error{Code: -32026, Message: "update hived to enable MCP Events"}
-					}
-					return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: failure.Message}
-				}
-			}
-			return nil, err
+			return nil, eventError(err)
 		}
 		out := &pollResult{
 			ResultType: "complete", Events: make([]occurrence, 0, len(r.Notifications)),
 			Cursor: r.Cursor, HasMore: r.HasMore, Truncated: r.Truncated, NextPollMS: 15000,
 		}
 		for _, n := range r.Notifications {
-			m := n.Message
-			data := map[string]string{"notificationId": n.ID, "messageId": m.ID, "channelId": m.ChannelID, "authorId": m.AuthorID}
-			if m.Thread != "" {
-				data["threadId"] = m.Thread
-			}
-			out.Events = append(out.Events, occurrence{EventID: n.ID, Name: p.Name, Timestamp: m.CreatedAt, Data: data})
+			out.Events = append(out.Events, toOccurrence(p.Name, n))
 		}
 		return out, nil
 	}); err != nil {
 		panic(err)
 	}
+}
+
+// Keep the replay cutoff fixed across pages and retries. hived accepts a
+// relative age, so compensate for time spent delivering earlier occurrences.
+func replayRequest(q api.Request, started time.Time) api.Request {
+	if q.MaxAgeMS != nil {
+		elapsed := time.Since(started).Milliseconds()
+		age := min(*q.MaxAgeMS, math.MaxInt64-elapsed) + elapsed
+		q.MaxAgeMS = &age
+	}
+	return q
 }

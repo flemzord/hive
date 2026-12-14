@@ -24,8 +24,31 @@ func (c *command) events(r api.Request) (out api.Result, err error) {
 	}
 
 	// A cursor is a position, not a credential. Scope it to the authenticated
-	// participant and type so another subscription cannot advance this one.
+	// participant, type and optional channel to keep subscriptions independent.
 	scope := c.actor.id + "/" + r.EventKind + "/"
+	source := visibleNotifications + " AND n.reason=?"
+	args := []any{c.actor.id, c.actor.owner, c.actor.owner, r.EventKind}
+	gap := "SELECT last_deleted FROM event_gaps WHERE participant=?1 AND reason=?4"
+	if r.Channel != "" {
+		// Check membership even during quiet periods. A revoked subscriber
+		// must stop waiting without having to receive another event.
+		var member bool
+		err := c.row(`SELECT EXISTS(SELECT 1 FROM members b
+ JOIN conversations ch ON ch.id=b.conversation
+ WHERE b.conversation=? AND b.participant=? AND ch.archived=0
+ AND `+notificationAccess+`)`,
+			r.Channel, c.actor.id, c.actor.owner, c.actor.owner).Scan(&member)
+		if err != nil {
+			return out, err
+		}
+		if !member {
+			return out, forbidden()
+		}
+		scope += r.Channel + "/"
+		source += " AND m.conversation=?"
+		args = append(args, r.Channel)
+		gap = "SELECT last_deleted FROM channel_event_gaps WHERE participant=?1 AND reason=?4 AND conversation=?5"
+	}
 	cursor := func(pos int64) string {
 		return base64.RawURLEncoding.EncodeToString([]byte(scope + number(pos)))
 	}
@@ -42,14 +65,12 @@ func (c *command) events(r api.Request) (out api.Result, err error) {
 	// Never use a workspace-wide sequence as a watermark. Activity belonging
 	// to other participants must not change this cursor.
 	var latest, deleted int64
-	err = c.row(`SELECT
- COALESCE((SELECT MAX(n.id)`+visibleNotifications+` AND n.reason=?),0),
- COALESCE((SELECT last_deleted FROM event_gaps WHERE participant=?1 AND reason=?4),0)`,
-		c.actor.id, c.actor.owner, c.actor.owner, r.EventKind).Scan(&latest, &deleted)
+	err = c.row("SELECT COALESCE((SELECT MAX(n.id)"+source+"),0), COALESCE(("+gap+"),0)", args...).Scan(&latest, &deleted)
 	if err != nil {
 		return out, err
 	}
 	head := max(latest, deleted)
+	out.Me = &api.Participant{ID: c.actor.id}
 	out.Cursor = cursor(head)
 	if r.After == "" || after >= head {
 		out.Truncated = after > head // The database may have been restored.
@@ -60,8 +81,8 @@ func (c *command) events(r api.Request) (out api.Result, err error) {
 	// Bound the work inside the SQLite transaction even if maxAgeMs filters
 	// an entire backlog. Clients drain partial pages by following hasMore.
 	const scanLimit = 500
-	rows, err := c.rows("SELECT n.id,m.id,m.conversation,m.author,m.parent,m.created"+visibleNotifications+
-		" AND n.reason=? AND n.id>? ORDER BY n.id LIMIT ?", c.actor.id, c.actor.owner, c.actor.owner, r.EventKind, after, scanLimit+1)
+	rows, err := c.rows("SELECT n.id,m.id,m.conversation,m.author,m.parent,m.created"+source+
+		" AND n.id>? ORDER BY n.id LIMIT ?", append(args, after, scanLimit+1)...)
 	if err != nil {
 		return out, err
 	}

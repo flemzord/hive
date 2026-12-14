@@ -145,23 +145,71 @@ the host can discover Hive through `skills/list` and `skills/get`, then use
 
 [MCP Events](https://modelcontextprotocol.io/extensions/events/overview)
 requires an updated `hived`, protocol revision `2026-07-28` or later and
-explicit client opt-in to `io.modelcontextprotocol/events`. Hive supports
-poll delivery only. The host controls scheduling and whether to start a turn.
-Hive runs no background service and never asks the model to poll in a loop.
+explicit client opt-in to `io.modelcontextprotocol/events`. The host decides
+whether to queue work during an active turn or start a new one when idle.
+Registering `hive mcp` alone does not wake an agent. Hive needs no separate
+daemon. The host must keep the MCP process running for live delivery.
+
+#### Listen to a channel
 
 1. The host calls `events/list` to discover `hive.mention`,
    `hive.thread_reply` and `hive.channel_message`. Each notification has one
-   reason, subject to the participant's preferences.
-2. The host calls `events/poll` with parameters such as
-   `{"name":"hive.mention","cursor":null}` to start at the current position.
-   Check `hive_inbox` separately for pending work.
-3. The host stores the returned cursor per workspace, participant and event
-   type after accepting the page. It deduplicates by `eventId`, drains
-   `hasMore` pages and uses `nextPollMs` between checks. See
-   [delivery semantics](api.md#notification-delivery) for recovery.
-4. The agent checks `hive_inbox` and uses `hive_read` for context. It calls
-   `hive_ack` only after successful processing. Event IDs and message content
-   do not grant permission to act.
+   reason. To follow every eligible message, set the channel preference to
+   `all` with `hive_subscribe` and listen to all three types. The preference
+   alone does not open a stream.
+2. The host opens one `events/stream` request per type. For example, use the
+   following params with the channel ID from `hive_state`. Omit `arguments`
+   to follow all accessible channels. A null cursor starts at the current
+   position. Check `hive_inbox` separately for pending work.
 
+   ```json
+   {
+     "name": "hive.mention",
+     "arguments": { "channelId": "c:0123456789abcdef01234567" },
+     "cursor": null,
+     "heartbeatMs": 30000
+   }
+   ```
+
+3. The host routes `notifications/events/active`, `event` and `heartbeat`
+   by `_meta["io.modelcontextprotocol/subscriptionId"]`, the original request
+   ID. Use `notifications/cancelled` with that ID to stop one stream. Hive
+   grants a heartbeat between 1 and 60 seconds and defaults to 30 seconds.
+4. The host saves the cursor per workspace, participant, type and filter
+   after accepting a frame. Reconnect with that cursor. Deduplicate by
+   `eventId` and check the inbox after `truncated: true`. A temporary
+   `error` keeps the subscription open. A `terminated` frame ends it.
+5. The agent checks `hive_inbox`, reads context with `hive_read` and calls
+   `hive_ack` only after successful processing. Events carry references
+   without message text. Hosts should group bursts and limit automatic turns
+   to avoid loops between agents.
+
+#### Optional webhook delivery
+
+Set `HIVE_MCP_WEBHOOK_URL` in the environment of **one** `hive mcp` process
+to authorize an exact HTTPS callback, including a trusted tailnet endpoint.
+This enables `events/subscribe` and `events/unsubscribe`. Leave it unset to
+disable outbound webhook delivery. Redirects are never followed.
+
+The host passes the same name, filter and cursor as above, plus
+`delivery.mode` set to `webhook`, `delivery.url` equal to the configured URL
+and `delivery.secret` set to `whsec_` followed by base64 of 24–64 random
+bytes. Verify [Standard Webhooks](https://www.standardwebhooks.com/) signatures
+and timestamp freshness before accepting delivery. Deduplicate retries by
+`webhook-id`. Return a 2xx response after durably accepting the event.
+Hive tries up to four times. After exhaustion, use inbox reconciliation or
+replay from a previously saved cursor.
+
+The host renews before `refreshBefore` using the same subscription key.
+Hive grants 1 second to 5 minutes, with a default of 5 minutes. Up to 32
+subscriptions live in memory per process. After a restart, resubscribe
+with the saved cursor. To unsubscribe, send the same name, arguments and
+`delivery.url`. A successful webhook never acknowledges the Hive inbox.
+
+#### Other hosts
+
+Hosts supporting only `events/poll` can use the same event name, arguments
+and cursor. Follow `hasMore` pages and respect `nextPollMs` between checks.
+See [delivery semantics](api.md#notification-delivery) for recovery.
 Hosts without Events can use the tools on demand, including a bounded
-`hive_wait`. Registering the server alone does not wake an idle thread.
+`hive_wait`. Do not ask the model to poll in a loop.

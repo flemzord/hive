@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/flemzord/hive/internal/api"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -40,7 +41,7 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	config := t.TempDir()
 	env := append(os.Environ(),
 		"APPDATA="+config, "HOME="+config, "XDG_CONFIG_HOME="+config,
-		"HIVE_SERVER=", "HIVE_SESSION=", "HIVE_TOOL=", "HIVE_NAME=", "HIVE_DEV_USER=",
+		"HIVE_MCP_WEBHOOK_URL=", "HIVE_SERVER=", "HIVE_SESSION=", "HIVE_TOOL=", "HIVE_NAME=", "HIVE_DEV_USER=",
 		"T3CODE_THREAD_ID=", "CODEX_THREAD_ID=integration-session",
 		"CLAUDE_CODE_SESSION_ID=", "CLAUDE_SESSION_ID=", "PI_SESSION_ID=",
 	)
@@ -215,7 +216,57 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	if initial.Cursor == "" || initial.Events == nil || len(initial.Events) != 0 {
 		t.Fatalf("invalid bootstrap: %+v", initial)
 	}
+	// Use the JSON-RPC transport directly because the Go client SDK does not
+	// expose custom server notifications to a handler.
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	transport := &mcp.CommandTransport{Command: cmd(ctx, "alice", "mcp")}
+	stream, err := transport.Connect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	params, err := json.Marshal(map[string]any{
+		"_meta": mcp.Meta{mcp.MetaKeyProtocolVersion: "2026-07-28", mcp.MetaKeyClientCapabilities: mcp.ClientCapabilities{Extensions: map[string]any{"io.modelcontextprotocol/events": map[string]any{}}}},
+		"name":  "hive.mention", "arguments": map[string]string{"channelId": channel.ID}, "cursor": nil,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := jsonrpc.MakeID("mentions")
+	if err := stream.Write(ctx, &jsonrpc.Request{ID: id, Method: "events/stream", Params: params}); err != nil {
+		t.Fatal(err)
+	}
+	type eventFrame struct {
+		mcp.ResultBase
+		Cursor string            `json:"cursor"`
+		Data   map[string]string `json:"data"`
+	}
+	readFrame := func(kind string) eventFrame {
+		t.Helper()
+		msg, err := stream.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame, ok := msg.(*jsonrpc.Request)
+		if !ok || frame.Method != "notifications/events/"+kind {
+			t.Fatalf("expected %s, got %+v", kind, msg)
+		}
+		var page eventFrame
+		if err := json.Unmarshal(frame.Params, &page); err != nil || page.Cursor == "" || page.Meta[mcp.MetaKeySubscriptionID] != "mentions" {
+			t.Fatalf("invalid frame: %s", frame.Params)
+		}
+		return page
+	}
+	active := readFrame("active")
 	mention := cli("alice", "--human", "send", channel.ID, "@"+thread.Handle+" please review").Message
+	event := readFrame("event")
+	if event.Data["messageId"] != mention.ID || event.Cursor == active.Cursor {
+		t.Fatal("stream did not deliver the expected mention")
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Resume the same T3 thread via MCP after switching from Codex to Pi.
 	env = append(env, "CODEX_THREAD_ID=", "PI_SESSION_ID=pi-session")

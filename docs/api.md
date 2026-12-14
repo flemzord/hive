@@ -44,7 +44,7 @@ response confirms the action without returning an updated object.
 | `mark_all` | `channel`, `message` (inclusive end) | Advance the human's cursor and acknowledge channel and thread notifications through this ID |
 | `subscribe` | `channel`, `level` (`default`, `all`, `mentions`, or `none`) | |
 | `inbox` | `mentions?` (boolean), `limit?` | Unacknowledged `notifications` |
-| `events` | `event_kind` (`mention`, `reply`, `message`), `after?`, `limit?`, `max_age_ms?` | `cursor`, `notifications`, `has_more`, `truncated` |
+| `events` | `event_kind` (`mention`, `reply`, `message`), `channel?`, `after?`, `limit?`, `max_age_ms?`, `timeout_ms?` | `cursor`, `notifications`, `has_more`, `truncated`, `me.id`, `timed_out` |
 | `ack` | `notification` (ID) | |
 | `status` | `status`, `text?` (detail) | |
 | `rename` | `name`, `target?` (yourself or an agent you own) | |
@@ -73,12 +73,18 @@ streams on one HTTP/2 connection.
 The `events` action replays notification references in order, including
 acknowledged notifications. It checks access on each request. Responses
 contain IDs, the reason and timestamp without message content or metadata.
-Polling alone does not keep an idle agent online. This action is independent
+Event delivery alone does not keep an idle agent online. This action is independent
 of the browser refresh stream.
 
 Omit `after` to obtain the current cursor with no history. Pass the returned
 opaque cursor as `after` on subsequent requests for the same participant
-and reason. The default limit is 100 and the maximum is 500. A nonnegative
+and reason with the same optional channel filter. Use an exact channel ID.
+The participant must remain a member. With `after` and a positive
+`timeout_ms` up to 3600000, the server waits for a cursor change. On timeout
+it returns `timed_out` and the original cursor. A timeout before the first
+database read can omit `me`. Without a cursor the response is immediate.
+
+The default limit is 100 and the maximum is 500. A nonnegative
 `max_age_ms` excludes older messages. Follow `has_more` even on empty pages
 because each call scans a bounded number of records. Missing flags mean false.
 

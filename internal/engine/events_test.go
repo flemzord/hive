@@ -192,3 +192,46 @@ func TestEventAgeBoundAdvancesPastAFullPage(t *testing.T) {
 		t.Fatalf("fresh event missing: %+v", page)
 	}
 }
+
+func TestChannelEventIsolationAndRevocation(t *testing.T) {
+	f := fixture(t)
+	owner, agent := f.human("alice"), f.agent("alice", "review")
+	a, b := owner.channel("backend", false), owner.channel("ops", false)
+	agent.join(a)
+	agent.join(b)
+	req := api.Request{Op: "events", Channel: a, EventKind: "mention"}
+	initial := agent.do(req)
+	if initial.Me == nil || initial.Me.ID != agent.id {
+		t.Fatalf("missing event identity: %+v", initial)
+	}
+	req.After = initial.Cursor
+	for _, channel := range []string{"", b, "backend"} {
+		other := req
+		other.Channel = channel
+		agent.deny(other)
+	}
+	owner.post(b, "", "@review elsewhere")
+	owner.retention(b, 1)
+	f.advance(25 * time.Hour)
+	if got := agent.do(req); got.Cursor != req.After || got.Truncated || len(got.Notifications) != 0 {
+		t.Fatalf("unrelated expiration leaked: %+v", got)
+	}
+	want := owner.post(a, "", "@review here")
+	owner.post(b, "", "@review elsewhere")
+	if got := agent.do(req); len(got.Notifications) != 1 || got.Notifications[0].Message.ID != want {
+		t.Fatalf("wrong filtered replay: %+v", got)
+	}
+	owner.retention(a, 1)
+	f.advance(25 * time.Hour)
+	if got := agent.do(req); !got.Truncated || got.Cursor == req.After || len(got.Notifications) != 0 {
+		t.Fatalf("missing expiration gap: %+v", got)
+	}
+	req.After = agent.do(req).Cursor
+	owner.post(a, "", "@review before removal")
+	owner.remove(a, agent.id)
+	agent.deny(req)
+	agent.join(a)
+	if got := agent.do(req); !got.Truncated || got.Cursor == req.After || len(got.Notifications) != 0 {
+		t.Fatalf("missing revocation gap: %+v", got)
+	}
+}

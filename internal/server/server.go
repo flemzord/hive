@@ -206,7 +206,7 @@ func (s *Server) record(ctx context.Context, id api.Identity, op string, start t
 
 func (s *Server) run(ctx context.Context, id api.Identity, q api.Request, start time.Time) (out api.Result, err error) {
 	defer func() { s.record(ctx, id, q.Op, start, err) }()
-	if q.Op == "wait" {
+	if q.Waits() {
 		return s.wait(ctx, id, q, start)
 	}
 	out, err = s.db.Do(ctx, id, q)

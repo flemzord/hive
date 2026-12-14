@@ -251,12 +251,14 @@ func (c *command) notify(ch conversation, msg api.Message, parent, id int64) err
 
 // Membership removal deletes notifications transactionally. Both inbox and
 // replay also check current membership and private-channel owner access.
+const notificationAccess = `(ch.kind='public' OR (ch.kind='private' AND (?='' OR EXISTS(
+   SELECT 1 FROM members own WHERE own.conversation=ch.id AND own.participant=?))))`
+
 const visibleNotifications = ` FROM notifications n
  JOIN messages m ON m.id=n.message
  JOIN members b ON b.participant=n.participant AND b.conversation=m.conversation
  JOIN conversations ch ON ch.id=m.conversation
- WHERE n.participant=? AND (ch.kind='public' OR (ch.kind='private' AND (?='' OR EXISTS(
-   SELECT 1 FROM members own WHERE own.conversation=ch.id AND own.participant=?))))`
+ WHERE n.participant=? AND ` + notificationAccess
 
 func (c *command) inbox(r api.Request) ([]api.Notification, error) {
 	n, err := page(r.Limit)

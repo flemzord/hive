@@ -174,3 +174,41 @@ func TestWaitAdmissionAfterPassivePoll(t *testing.T) {
 		}
 	})
 }
+
+func TestEventWaitAllowsConcurrentReadsAndCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, err := engine.Open(":memory:", engine.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		ctx, cancel := context.WithCancel(context.WithValue(t.Context(), identityKey{}, api.Identity{Login: "alice"}))
+		defer cancel()
+		srv := New(db, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		stream := &admissionStream{singleWaitStream: singleWaitStream{ctx: ctx}, requests: make(chan *pb.ClientFrame), responses: make(chan *pb.ServerFrame)}
+		defer close(stream.requests)
+		done := make(chan error, 1)
+		go func() { done <- srv.Exchange(stream) }()
+		changed := srv.subscribe()
+		stream.requests <- &pb.ClientFrame{Id: 1, Request: &pb.Request{Op: "events", EventKind: "mention"}}
+		cursor := (<-stream.responses).GetResult().GetCursor()
+		if cursor == "" {
+			t.Fatal("missing initial cursor")
+		}
+		stream.requests <- &pb.ClientFrame{Id: 2, Request: &pb.Request{Op: "events", EventKind: "mention", TimeoutMs: 60000, After: cursor}}
+		synctest.Wait()
+		stream.requests <- &pb.ClientFrame{Id: 3, Request: &pb.Request{Op: "events", EventKind: "reply"}}
+		if f := <-stream.responses; f.Id != 3 || f.GetResult().GetCursor() == "" {
+			t.Fatal(f)
+		}
+		select {
+		case <-changed:
+			t.Fatal("passive wait announced presence")
+		default:
+		}
+		cancel()
+		if err := <-done; err != context.Canceled {
+			t.Fatalf("exchange after cancellation: %v", err)
+		}
+	})
+}

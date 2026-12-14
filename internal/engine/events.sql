@@ -13,3 +13,26 @@ BEGIN
     VALUES (OLD.participant,OLD.reason,OLD.id)
     ON CONFLICT(participant,reason) DO UPDATE SET last_deleted=MAX(last_deleted,excluded.last_deleted);
 END;
+
+-- Channel subscriptions must never see a retention gap from another channel.
+CREATE TABLE IF NOT EXISTS channel_event_gaps (
+    participant TEXT NOT NULL REFERENCES participants(id),
+    reason TEXT NOT NULL,
+    conversation TEXT NOT NULL,
+    last_deleted INTEGER NOT NULL,
+    PRIMARY KEY (participant,reason,conversation)
+);
+-- Retention deletes the parent message before SQLite cascades to notifications.
+CREATE TRIGGER IF NOT EXISTS channel_gap_on_expiry BEFORE DELETE ON messages
+BEGIN
+    INSERT INTO channel_event_gaps(participant,reason,conversation,last_deleted)
+    SELECT participant,reason,OLD.conversation,id FROM notifications WHERE message=OLD.id
+    ON CONFLICT(participant,reason,conversation) DO UPDATE SET last_deleted=MAX(last_deleted,excluded.last_deleted);
+END;
+-- On membership removal the message still exists. Keep the gap for a rejoin.
+CREATE TRIGGER IF NOT EXISTS channel_gap_on_removal AFTER DELETE ON notifications
+BEGIN
+    INSERT INTO channel_event_gaps(participant,reason,conversation,last_deleted)
+    SELECT OLD.participant,OLD.reason,conversation,OLD.id FROM messages WHERE id=OLD.message
+    ON CONFLICT(participant,reason,conversation) DO UPDATE SET last_deleted=MAX(last_deleted,excluded.last_deleted);
+END;

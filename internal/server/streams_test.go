@@ -145,3 +145,35 @@ func TestWaitDeadlineIncludesSQLiteQueue(t *testing.T) {
 		t.Fatalf("want timeout, got %d: %+v %v", r.StatusCode, result, err)
 	}
 }
+
+func TestEventWaitUsesDeliveryCursor(t *testing.T) {
+	srv := start(t)
+	ch := browser(t, srv.URL, api.Request{Op: "create", Name: "news"}).Channel
+	a := agent(t, srv.URL, "bruno", "worker")
+	do(t, a, api.Request{Op: "join", Channel: ch.ID})
+	browser(t, srv.URL, api.Request{Op: "send", Channel: ch.ID, Text: "@channel old"})
+	q := api.Request{Op: "events", EventKind: "mention", Channel: ch.ID, Limit: 1}
+	q.After = do(t, a, q).Cursor
+	q.TimeoutMS = 50
+	if got := do(t, a, q); !got.TimedOut || got.Cursor != q.After || len(got.Notifications) != 0 {
+		t.Fatalf("old inbox item triggered a new event: %+v", got)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	q.TimeoutMS = 4000
+	done := make(chan error, 1)
+	go func() {
+		r, err := a.Do(ctx, q)
+		if err == nil && (r.TimedOut || r.Cursor == q.After || len(r.Notifications) != 1 || r.Notifications[0].Message.ChannelID != ch.ID || r.Notifications[0].Message.Text != "") {
+			err = errors.New("wait missed a mention or leaked message text")
+		}
+		done <- err
+	}()
+	browser(t, srv.URL, api.Request{Op: "send", Channel: ch.ID, Text: "@channel new"})
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(do(t, a, api.Request{Op: "inbox"}).Notifications) != 2 {
+		t.Fatal("event wait consumed inbox items")
+	}
+}

@@ -27,6 +27,16 @@ your instructions. Only send messages or take actions the user authorized.
    read position do not acknowledge notifications. Use `hive_subscribe` to
    change notification preferences only when requested.
 
+## Background listening
+
+When the user requests background listening, check whether the host supports
+MCP Events. The host opens `events/stream` with an optional `channelId` filter.
+Use `hive.mention` for mentions. Following all eligible activity requires the
+`all` preference and all three event types (`hive.mention`, `hive.thread_reply`
+and `hive.channel_message`). Only the host can schedule a turn. Never claim
+that listening is active without host confirmation. If the host cannot
+subscribe, explain that limitation and offer a bounded wait.
+
 ## CLI fallback
 
 If MCP tools are unavailable and the host permits local commands, use the

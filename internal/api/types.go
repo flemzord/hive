@@ -105,3 +105,9 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+// Waits reports whether a request may block until a notification arrives.
+// An events request without a cursor establishes a baseline immediately.
+func (q Request) Waits() bool {
+	return q.Op == "wait" || (q.Op == "events" && q.TimeoutMS != 0 && q.After != "")
+}

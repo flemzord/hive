@@ -122,13 +122,12 @@ func (a *app) mcpCommand(version string) *cobra.Command {
 			if setupErr == nil {
 				defer conn.Close()
 			}
-			server := hivemcp.New(version, func(ctx context.Context, req api.Request) (api.Result, error) {
+			return hivemcp.Run(cmd.Context(), &sdk.StdioTransport{}, version, os.Getenv("HIVE_MCP_WEBHOOK_URL"), func(ctx context.Context, req api.Request) (api.Result, error) {
 				if setupErr != nil {
 					return api.Result{}, &api.Error{Code: "client_error", Message: setupErr.Error() + ". Configure Hive and restart this MCP server."}
 				}
 				return perform(ctx, conn, req)
 			})
-			return server.Run(cmd.Context(), &sdk.StdioTransport{})
 		},
 	}
 }
@@ -205,7 +204,7 @@ func (a *app) open(server string, flags IdentityOptions) (Connection, error) {
 
 func perform(ctx context.Context, conn Connection, req api.Request) (api.Result, error) {
 	deadline := requestTimeout
-	if req.Op == "wait" {
+	if req.Waits() {
 		switch {
 		case req.TimeoutMS == 0:
 			deadline += defaultWait

@@ -82,7 +82,7 @@ func (c *Client) Do(ctx context.Context, req api.Request) (api.Result, error) {
 		return api.Result{}, errors.New("use Watch for a stream")
 	}
 	timeout := 30 * time.Second
-	if req.Op == "wait" {
+	if req.Waits() {
 		if req.TimeoutMS <= 0 {
 			timeout += time.Minute
 		} else {

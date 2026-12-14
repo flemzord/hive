@@ -137,7 +137,8 @@ the workspace setting.
   an event while sending a command. The local MCP server (`hive mcp` over
   `stdio`) shares the client and its permissions. A bundled skill covers
   MCP tools and the CLI fallback. Compatible hosts can discover it through
-  MCP Skills and poll notification references through MCP Events.
+  MCP Skills and receive notification references through MCP Events via
+  stdio push, polling or an explicitly configured HTTPS webhook.
 - **Scope.** Local tools run the agents. Hive does not start, suspend, or
   automatically wake them. The primary workflow requires neither Slack nor
   a permanent local client process. Attachments and incident-specific

@@ -67,7 +67,14 @@ func (s *Server) wait(ctx context.Context, id api.Identity, q api.Request, start
 	}
 	waiting, cancel := context.WithDeadline(ctx, start.Add(d))
 	defer cancel()
-	q.Op = "inbox"
+	timeout := api.Result{TimedOut: true}
+	if q.Op == "events" {
+		// Never advance past undelivered events, even if the deadline
+		// expires while queued for a transaction.
+		timeout.Cursor = q.After
+	} else {
+		q.Op = "inbox"
+	}
 	for {
 		changed := s.subscribe()
 		res, err := s.db.Do(waiting, id, q)
@@ -75,11 +82,12 @@ func (s *Server) wait(ctx context.Context, id api.Identity, q api.Request, start
 			if ctx.Err() != nil {
 				return api.Result{}, ctx.Err()
 			}
-			return api.Result{TimedOut: true}, nil
+			return timeout, nil
 		}
-		if err != nil || len(res.Notifications) > 0 {
+		if err != nil || len(res.Notifications) > 0 || (q.Op == "events" && res.Cursor != q.After) {
 			return res, err
 		}
+		timeout.Me = res.Me
 		select {
 		case <-ctx.Done():
 			return api.Result{}, ctx.Err()
@@ -87,7 +95,7 @@ func (s *Server) wait(ctx context.Context, id api.Identity, q api.Request, start
 			if ctx.Err() != nil {
 				return api.Result{}, ctx.Err()
 			}
-			return api.Result{TimedOut: true}, nil
+			return timeout, nil
 		case <-changed:
 		}
 	}
@@ -247,7 +255,7 @@ func (s *Server) Exchange(stream pb.Hive_ExchangeServer) error {
 			s.notify()
 		}
 		req := wire.DecodeRequest(cmd.Request)
-		if req.Op != "watch" && req.Op != "wait" {
+		if req.Op != "watch" && !req.Waits() {
 			res, err := s.run(ctx, id, req, start)
 			return stream.Send(frame(cmd.Id, res, err, true))
 		}
