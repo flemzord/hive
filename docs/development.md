@@ -96,9 +96,10 @@ after the tests pass.
 ## Update the public Homebrew tap
 
 After GitHub publishes a stable release, the Homebrew job installs and tests
-the CLI on macOS using a temporary local tap. Once that check passes,
-a maintainer with read access to
-Hive and write access to `flemzord/homebrew-tap` updates the CLI formula.
+the CLI on macOS using a temporary local tap. To verify a formula change
+against an existing release, run `gh workflow run homebrew.yml -f tag=v0.1.1`
+from the repository root. Once that check passes, a maintainer with read
+access to Hive and write access to `flemzord/homebrew-tap` updates the formula.
 Use a clean checkout of the tap. Replace the example tag with the new release.
 
 ```sh
@@ -113,6 +114,7 @@ push only `Formula/hive.rb` in the tap. Keep release assets in the private
 Hive repository. The public formula delegates downloads to the user's
 authenticated GitHub CLI.
 
-With the updated tap, run `brew fetch --all-platforms flemzord/tap/hive`,
-`brew install flemzord/tap/hive` (or `brew upgrade` for an existing install)
-and `brew test flemzord/tap/hive`. Confirm that `hive --version` matches the tag.
+With the updated tap, run `brew install flemzord/tap/hive` (or
+`brew upgrade flemzord/tap/hive` for an existing install). Then run
+`brew fetch --all-platforms flemzord/tap/hive` and `brew test flemzord/tap/hive`.
+Confirm that `hive --version` matches the tag.

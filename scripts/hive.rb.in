@@ -7,10 +7,18 @@ class Hive < Formula
       DownloadLock.new(temporary_path).with_lock do
         unless cached_location.exist?
           temporary_path.dirname.mkpath
-          system_command! "gh", args: [
+          gh = which("gh", ORIGINAL_PATHS)
+          odie "Install GitHub CLI with brew install gh before installing Hive." unless gh
+
+          # Unattended installs may use Homebrew's GitHub authentication.
+          # Interactive installs use the user's existing gh login.
+          env = {}
+          token = Homebrew::EnvConfig.github_api_token
+          env["GH_TOKEN"] = token if token
+          system_command! gh, args: [
             "release", "download", "v#{version}", "--repo", "flemzord/hive",
             "--pattern", File.basename(url), "--output", temporary_path.to_s, "--clobber"
-          ], timeout: timeout
+          ], timeout: timeout, env: env, secrets: env.values
           temporary_path.rename(cached_location)
         end
         create_symlink_to_cached_download(cached_location)

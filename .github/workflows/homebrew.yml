@@ -1,0 +1,45 @@
+name: Homebrew
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable Hive tag to test
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install the private release through a local tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: |
+          brew tap-new --no-git flemzord/tap
+          tap="$(brew --repository flemzord/tap)"
+          python3 scripts/homebrew.py "$RELEASE_TAG" "$tap/Formula/hive.rb"
+          brew install flemzord/tap/hive
+          brew fetch --all-platforms flemzord/tap/hive
+      - name: Verify the installed CLI
+        run: |
+          brew test flemzord/tap/hive
+          test "$(hive --version)" = "hive ${RELEASE_TAG#v}"
+          test ! -e "$(brew --prefix flemzord/tap/hive)/bin/hived"
