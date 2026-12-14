@@ -89,3 +89,88 @@ func TestFirstWaitUsesRemainingFractionOfMillisecond(t *testing.T) {
 		}
 	})
 }
+
+type admissionStream struct {
+	singleWaitStream
+	requests  chan *pb.ClientFrame
+	responses chan *pb.ServerFrame
+}
+
+func (s *admissionStream) Recv() (*pb.ClientFrame, error) {
+	f, ok := <-s.requests
+	if !ok {
+		return nil, io.EOF
+	}
+	return f, nil
+}
+
+func (s *admissionStream) Send(f *pb.ServerFrame) error {
+	s.responses <- f
+	return nil
+}
+
+func TestWaitAdmissionAfterPassivePoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		block := false
+		locked, release := make(chan struct{}), make(chan struct{})
+		db, err := engine.Open(":memory:", engine.Options{Now: func() time.Time {
+			if block {
+				block = false
+				close(locked)
+				<-release
+			}
+			return time.Now()
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		alice := api.Identity{Login: "alice"}
+		ctx := context.WithValue(t.Context(), identityKey{}, alice)
+		srv := New(db, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		stream := &admissionStream{singleWaitStream: singleWaitStream{ctx: ctx}, requests: make(chan *pb.ClientFrame), responses: make(chan *pb.ServerFrame)}
+		done := make(chan error, 1)
+		go func() { done <- srv.Exchange(stream) }()
+		changed := srv.subscribe()
+		stream.requests <- &pb.ClientFrame{Id: 1, Request: &pb.Request{Op: "events", EventKind: "mention"}}
+		if f := <-stream.responses; f.GetResult().GetCursor() == "" {
+			t.Fatal(f)
+		}
+		select {
+		case <-changed:
+			t.Fatal("passive poll announced presence")
+		default:
+		}
+
+		// Hold the database lock longer than the wait budget.
+		block = true
+		go func() { _, _ = db.Do(ctx, alice, api.Request{Op: "state"}) }()
+		<-locked
+		stream.requests <- &pb.ClientFrame{Id: 2, Request: &pb.Request{Op: "wait", TimeoutMs: 1}}
+		synctest.Wait()
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		select {
+		case f := <-stream.responses:
+			if !f.GetResult().GetTimedOut() {
+				t.Error(f)
+			}
+		default:
+			t.Error("wait did not expire while queuing for admission")
+		}
+		close(release)
+		stream.requests <- &pb.ClientFrame{Id: 3, Request: &pb.Request{Op: "state"}}
+		close(stream.requests)
+		for f := range stream.responses {
+			if f.Id == 3 {
+				if f.GetResult().GetMe() == nil {
+					t.Error(f)
+				}
+				break
+			}
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}

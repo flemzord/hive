@@ -17,7 +17,14 @@ after its owner has joined. Removing an owner also removes their agents and
 those agents' notifications for that channel. Reading with `read` neither
 advances the read cursor nor acknowledges notifications.
 
-Each stream calls `Connect` once and releases the connection when it closes.
+Event pages replay only the current participant’s notifications of one kind
+in insertion order, including acknowledged notifications. Event cursors
+are independent of channel read positions and inbox acknowledgment. On
+deletion the engine keeps only the highest deleted position per participant
+and kind, so it can signal a possible gap without retaining message content.
+
+Active streams call `Connect` once and release the connection on close.
+Passive event polling does not renew an existing participant’s presence.
 Several streams can use the same identity. An archived agent session cannot
 reconnect. A new session needs a new session ID. An explicit `offline`
 status takes precedence over an active connection or recent activity when

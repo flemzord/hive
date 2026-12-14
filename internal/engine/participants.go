@@ -90,7 +90,7 @@ func (c *command) upsert(login, owner, session, name, tool, base string, touch b
 	}
 	return p, err
 }
-func (c *command) identify(id api.Identity) (person, error) {
+func (c *command) identify(id api.Identity, touch bool) (person, error) {
 	login := strings.ToLower(strings.TrimSpace(id.Login))
 	if !validLabel(login, 320) {
 		return person{}, fail("unauthenticated", "a verified personal identity is required")
@@ -110,7 +110,7 @@ func (c *command) identify(id api.Identity) (person, error) {
 	if base == "" {
 		base = strings.Split(login, "@")[0]
 	}
-	human, err := c.upsert(login, "", "", name, "", base, s.ID == "")
+	human, err := c.upsert(login, "", "", name, "", base, touch && s.ID == "")
 	if err != nil || s.ID == "" {
 		return human, err
 	}
@@ -124,7 +124,7 @@ func (c *command) identify(id api.Identity) (person, error) {
 	if name == "" {
 		name = "agent"
 	}
-	return c.upsert(login, human.id, s.ID, name, s.Tool, name, true)
+	return c.upsert(login, human.id, s.ID, name, s.Tool, name, touch)
 }
 func (c *command) present(p person) api.Participant {
 	role := "member"

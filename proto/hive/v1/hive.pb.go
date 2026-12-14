@@ -262,6 +262,8 @@ type Request struct {
 	Limit         int64                  `protobuf:"varint,18,opt,name=limit,proto3" json:"limit,omitempty"`
 	TimeoutMs     int64                  `protobuf:"varint,19,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
 	Mentions      bool                   `protobuf:"varint,20,opt,name=mentions,proto3" json:"mentions,omitempty"`
+	EventKind     string                 `protobuf:"bytes,21,opt,name=event_kind,json=eventKind,proto3" json:"event_kind,omitempty"`
+	MaxAgeMs      *int64                 `protobuf:"varint,22,opt,name=max_age_ms,json=maxAgeMs,proto3,oneof" json:"max_age_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -436,6 +438,20 @@ func (x *Request) GetMentions() bool {
 	return false
 }
 
+func (x *Request) GetEventKind() string {
+	if x != nil {
+		return x.EventKind
+	}
+	return ""
+}
+
+func (x *Request) GetMaxAgeMs() int64 {
+	if x != nil && x.MaxAgeMs != nil {
+		return *x.MaxAgeMs
+	}
+	return 0
+}
+
 type Result struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Me            *Participant           `protobuf:"bytes,1,opt,name=me,proto3" json:"me,omitempty"`
@@ -447,6 +463,9 @@ type Result struct {
 	Notifications []*Notification        `protobuf:"bytes,7,rep,name=notifications,proto3" json:"notifications,omitempty"`
 	RetentionDays int64                  `protobuf:"varint,8,opt,name=retention_days,json=retentionDays,proto3" json:"retention_days,omitempty"`
 	TimedOut      bool                   `protobuf:"varint,9,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`
+	Cursor        string                 `protobuf:"bytes,10,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	HasMore       bool                   `protobuf:"varint,11,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	Truncated     bool                   `protobuf:"varint,12,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -540,6 +559,27 @@ func (x *Result) GetRetentionDays() int64 {
 func (x *Result) GetTimedOut() bool {
 	if x != nil {
 		return x.TimedOut
+	}
+	return false
+}
+
+func (x *Result) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *Result) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
+}
+
+func (x *Result) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
 	}
 	return false
 }
@@ -1007,7 +1047,7 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04tool\x18\x02 \x01(\tR\x04tool\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\"\x99\x04\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"\xea\x04\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02op\x18\x01 \x01(\tR\x02op\x12\x18\n" +
 	"\achannel\x18\x02 \x01(\tR\achannel\x12\x12\n" +
@@ -1030,8 +1070,13 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\x05limit\x18\x12 \x01(\x03R\x05limit\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\x13 \x01(\x03R\ttimeoutMs\x12\x1a\n" +
-	"\bmentions\x18\x14 \x01(\bR\bmentionsB\x11\n" +
-	"\x0f_retention_days\"\x9d\x03\n" +
+	"\bmentions\x18\x14 \x01(\bR\bmentions\x12\x1d\n" +
+	"\n" +
+	"event_kind\x18\x15 \x01(\tR\teventKind\x12!\n" +
+	"\n" +
+	"max_age_ms\x18\x16 \x01(\x03H\x01R\bmaxAgeMs\x88\x01\x01B\x11\n" +
+	"\x0f_retention_daysB\r\n" +
+	"\v_max_age_ms\"\xee\x03\n" +
 	"\x06Result\x12$\n" +
 	"\x02me\x18\x01 \x01(\v2\x14.hive.v1.ParticipantR\x02me\x128\n" +
 	"\fparticipants\x18\x02 \x03(\v2\x14.hive.v1.ParticipantR\fparticipants\x12,\n" +
@@ -1041,7 +1086,11 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\amessage\x18\x06 \x01(\v2\x10.hive.v1.MessageR\amessage\x12;\n" +
 	"\rnotifications\x18\a \x03(\v2\x15.hive.v1.NotificationR\rnotifications\x12%\n" +
 	"\x0eretention_days\x18\b \x01(\x03R\rretentionDays\x12\x1b\n" +
-	"\ttimed_out\x18\t \x01(\bR\btimedOut\"\xf5\x01\n" +
+	"\ttimed_out\x18\t \x01(\bR\btimedOut\x12\x16\n" +
+	"\x06cursor\x18\n" +
+	" \x01(\tR\x06cursor\x12\x19\n" +
+	"\bhas_more\x18\v \x01(\bR\ahasMore\x12\x1c\n" +
+	"\ttruncated\x18\f \x01(\bR\ttruncated\"\xf5\x01\n" +
 	"\vParticipant\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +

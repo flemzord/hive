@@ -1,16 +1,13 @@
 package cli
 
 import (
-	"bytes"
-	_ "embed"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-)
 
-//go:embed skills/hive/SKILL.md
-var embeddedSkill []byte
+	"github.com/flemzord/hive/internal/skill"
+)
 
 // InstallSkill installs the embedded skill without replacing local edits unless forced.
 func InstallSkill(root string, force bool) (string, error) {
@@ -25,7 +22,7 @@ func InstallSkill(root string, force bool) (string, error) {
 			return "", fmt.Errorf("create Hive skill: %w", err)
 		}
 		defer os.Remove(file.Name())
-		if err := writeAndClose(file, embeddedSkill); err != nil {
+		if err := writeAndClose(file, skill.Markdown); err != nil {
 			return "", fmt.Errorf("write Hive skill: %w", err)
 		}
 		if err := os.Rename(file.Name(), path); err != nil {
@@ -39,7 +36,7 @@ func InstallSkill(root string, force bool) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("read existing Hive skill: %w", err)
 		}
-		if bytes.Equal(existing, embeddedSkill) {
+		if string(existing) == skill.Markdown {
 			return path, nil
 		}
 		return "", errors.New("Hive skill differs from the bundled version; use --force to replace it")
@@ -47,13 +44,13 @@ func InstallSkill(root string, force bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create Hive skill: %w", err)
 	}
-	if err := writeAndClose(file, embeddedSkill); err != nil {
+	if err := writeAndClose(file, skill.Markdown); err != nil {
 		return "", fmt.Errorf("write Hive skill: %w", errors.Join(err, os.Remove(path)))
 	}
 	return path, nil
 }
 
-func writeAndClose(file *os.File, data []byte) error {
-	_, err := file.Write(data)
+func writeAndClose(file *os.File, data string) error {
+	_, err := file.WriteString(data)
 	return errors.Join(err, file.Close())
 }

@@ -123,12 +123,16 @@ func (a *app) mcpCommand(version string) *cobra.Command {
 	return &cobra.Command{
 		Use: "mcp", Short: "Serve Hive MCP tools on stdin and stdout", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			conn, err := a.openConfigured()
-			if err != nil {
-				return err
+			// Hosts may discover tools and the bundled skill before they have a
+			// thread ID. Never default an unbound MCP process to a human identity.
+			conn, setupErr := a.openConfigured()
+			if setupErr == nil {
+				defer conn.Close()
 			}
-			defer conn.Close()
 			server := hivemcp.New(version, func(ctx context.Context, req api.Request) (api.Result, error) {
+				if setupErr != nil {
+					return api.Result{}, &api.Error{Code: "client_error", Message: setupErr.Error() + ". Configure Hive and restart this MCP server."}
+				}
 				return perform(ctx, conn, req)
 			})
 			return server.Run(cmd.Context(), &sdk.StdioTransport{})

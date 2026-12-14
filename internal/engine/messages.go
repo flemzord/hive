@@ -250,14 +250,22 @@ func (c *command) notify(ch conversation, msg api.Message, parent, id int64) err
 	}
 	return nil
 }
+
+// Membership removal deletes notifications transactionally. Both inbox and
+// replay also check current membership and private-channel owner access.
+const visibleNotifications = ` FROM notifications n
+ JOIN messages m ON m.id=n.message
+ JOIN members b ON b.participant=n.participant AND b.conversation=m.conversation
+ JOIN conversations ch ON ch.id=m.conversation
+ WHERE n.participant=? AND (ch.kind!='private' OR ?='' OR EXISTS(
+   SELECT 1 FROM members own WHERE own.conversation=ch.id AND own.participant=?))`
+
 func (c *command) inbox(r api.Request) ([]api.Notification, error) {
 	n, err := page(r.Limit)
 	if err != nil {
 		return nil, err
 	}
-	// Membership removal deletes notifications transactionally. Check live access
-	// here as well; unread counts and events are content just like history.
-	q := `SELECT n.id,n.reason,` + messageColumns + ` FROM notifications n JOIN messages m ON m.id=n.message JOIN members b ON b.participant=n.participant AND b.conversation=m.conversation JOIN conversations ch ON ch.id=m.conversation WHERE n.participant=? AND n.acknowledged=0 AND (ch.kind!='private' OR ?='' OR EXISTS(SELECT 1 FROM members own WHERE own.conversation=ch.id AND own.participant=?))`
+	q := "SELECT n.id,n.reason," + messageColumns + visibleNotifications + " AND n.acknowledged=0"
 	if r.Mentions {
 		q += " AND n.reason='mention'"
 	}

@@ -53,6 +53,8 @@ message Request {
   int64 limit = 18;
   int64 timeout_ms = 19;
   bool mentions = 20;
+  string event_kind = 21;
+  optional int64 max_age_ms = 22;
 }
 
 message Result {
@@ -65,6 +67,9 @@ message Result {
   repeated Notification notifications = 7;
   int64 retention_days = 8;
   bool timed_out = 9;
+  string cursor = 10;
+  bool has_more = 11;
+  bool truncated = 12;
 }
 
 message Participant {

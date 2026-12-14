@@ -171,28 +171,18 @@ func (s *Server) Exchange(stream pb.Hive_ExchangeServer) error {
 		}
 		id.Session = api.Session{ID: sess.Id, Name: sess.Name, Tool: sess.Tool}
 	}
-	// Include admission and its SQLite queue in the first wait's budget.
-	admission := ctx
 	firstStart := time.Now()
-	if first.Request.GetOp() == "wait" {
-		d, err := waitDuration(int(first.Request.TimeoutMs))
-		if err != nil {
-			return stream.Send(frame(first.Id, api.Result{}, err, true))
-		}
-		var stop context.CancelFunc
-		admission, stop = context.WithDeadline(ctx, firstStart.Add(d))
-		defer stop()
-	}
-	disconnect, err := s.db.Connect(admission, id)
-	if err != nil {
-		if admission.Err() != nil && ctx.Err() == nil {
-			return stream.Send(frame(first.Id, api.Result{TimedOut: true}, nil, true))
-		}
-		return stream.Send(frame(first.Id, api.Result{}, err, true))
-	}
+	// A host checking for notifications must not keep an idle agent online.
+	// Admit the participant for presence only on the first interactive command.
+	var disconnect func()
 	s.streams.Add(1)
-	defer func() { cancel(); disconnect(); s.streams.Add(-1) }()
-	s.notify()
+	defer func() {
+		cancel()
+		if disconnect != nil {
+			disconnect()
+		}
+		s.streams.Add(-1)
+	}()
 	type received struct {
 		cmd *pb.ClientFrame
 		err error
@@ -232,6 +222,29 @@ func (s *Server) Exchange(stream pb.Hive_ExchangeServer) error {
 		start := time.Now()
 		if cmd == first {
 			start = firstStart
+		}
+		if disconnect == nil && cmd.Request.GetOp() != "events" {
+			// A wait can follow passive polls. Its own deadline includes
+			// queuing for admission, and must not affect later commands.
+			admission := ctx
+			if cmd.Request.Op == "wait" {
+				d, err := waitDuration(int(cmd.Request.TimeoutMs))
+				if err != nil {
+					return stream.Send(frame(cmd.Id, api.Result{}, err, true))
+				}
+				var stop context.CancelFunc
+				admission, stop = context.WithDeadline(ctx, start.Add(d))
+				defer stop()
+			}
+			release, err := s.db.Connect(admission, id)
+			if err != nil {
+				if admission.Err() != nil && ctx.Err() == nil {
+					return stream.Send(frame(cmd.Id, api.Result{TimedOut: true}, nil, true))
+				}
+				return stream.Send(frame(cmd.Id, api.Result{}, err, true))
+			}
+			disconnect = release
+			s.notify()
 		}
 		req := wire.DecodeRequest(cmd.Request)
 		if req.Op != "watch" && req.Op != "wait" {

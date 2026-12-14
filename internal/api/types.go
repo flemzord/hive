@@ -18,6 +18,8 @@ type Session struct {
 }
 
 type Request struct {
+	EventKind     string          `json:"event_kind,omitempty"`
+	MaxAgeMS      *int64          `json:"max_age_ms,omitempty"`
 	Op            string          `json:"op"`
 	Channel       string          `json:"channel,omitempty"`
 	Name          string          `json:"name,omitempty"`
@@ -41,6 +43,9 @@ type Request struct {
 }
 
 type Result struct {
+	Cursor        string         `json:"cursor,omitempty"`
+	HasMore       bool           `json:"has_more,omitempty"`
+	Truncated     bool           `json:"truncated,omitempty"`
 	Me            *Participant   `json:"me,omitempty"`
 	Participants  []Participant  `json:"participants,omitempty"`
 	Channels      []Channel      `json:"channels,omitempty"`

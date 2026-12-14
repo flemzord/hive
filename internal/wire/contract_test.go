@@ -12,7 +12,7 @@ import (
 
 func TestRequest(t *testing.T) {
 	retention := 0
-	req := api.Request{Op: "send", Channel: "c", Name: "Review 🐝", Private: true, Target: "u1", Targets: []string{"u2"}, Role: "member", Text: "A", Metadata: json.RawMessage(`{"n":9007199254740993}`), Thread: "t", Message: "m", Notification: "n", Level: "mentions", Status: "busy", RetentionDays: &retention, After: "1", Before: "3", Limit: 1, TimeoutMS: 2000, Mentions: true}
+	req := api.Request{EventKind: "mention", MaxAgeMS: new(int64), Op: "send", Channel: "c", Name: "Review 🐝", Private: true, Target: "u1", Targets: []string{"u2"}, Role: "member", Text: "A", Metadata: json.RawMessage(`{"n":9007199254740993}`), Thread: "t", Message: "m", Notification: "n", Level: "mentions", Status: "busy", RetentionDays: &retention, After: "1", Before: "3", Limit: 1, TimeoutMS: 2000, Mentions: true}
 	encoded := wire.EncodeRequest(req)
 	if !proto.Equal(encoded, proto.Clone(encoded)) {
 		t.Fatal("cannot clone request")
@@ -30,7 +30,7 @@ func TestResult(t *testing.T) {
 	days := 7
 	c := api.Channel{ID: "c", Name: "general", Kind: "public", Members: []string{"u"}, Admins: []string{"v"}, Observers: []string{"w"}, Archived: true, Level: "all", RetentionDays: &days, ReadUntil: "7", Unread: 2}
 	m := api.Message{ID: "12", ChannelID: "c", AuthorID: "u", Thread: "10", Text: "Hello", Metadata: json.RawMessage(`{"id":12345}`), CreatedAt: p.LastSeen}
-	res := api.Result{Me: &p, Participants: []api.Participant{p}, Channels: []api.Channel{c}, Channel: &c, Messages: []api.Message{m}, Message: &m, Notifications: []api.Notification{{ID: "3", Kind: "mention", Message: m}}, RetentionDays: 42, TimedOut: true}
+	res := api.Result{Cursor: "example", HasMore: true, Truncated: true, Me: &p, Participants: []api.Participant{p}, Channels: []api.Channel{c}, Channel: &c, Messages: []api.Message{m}, Message: &m, Notifications: []api.Notification{{ID: "3", Kind: "mention", Message: m}}, RetentionDays: 42, TimedOut: true}
 	encoded := wire.EncodeResult(res)
 	data, err := proto.Marshal(encoded)
 	if err != nil {

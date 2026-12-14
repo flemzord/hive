@@ -212,7 +212,7 @@ func (s *Server) run(ctx context.Context, id api.Identity, q api.Request, start 
 	out, err = s.db.Do(ctx, id, q)
 	if err == nil {
 		switch q.Op {
-		case "state", "read", "inbox":
+		case "state", "read", "inbox", "events":
 		default:
 			s.notify()
 		}

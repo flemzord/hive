@@ -19,6 +19,21 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+type eventPoll struct {
+	mcp.ParamsBase
+	Name   string  `json:"name"`
+	Cursor *string `json:"cursor"`
+}
+
+type eventPage struct {
+	mcp.ResultBase
+	Cursor string `json:"cursor"`
+	Events []struct {
+		ID   string            `json:"eventId"`
+		Data map[string]string `json:"data"`
+	} `json:"events"`
+}
+
 func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	hive, hived := buildHive(t)
 	server := startHive(t, hived)
@@ -26,7 +41,8 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	env := append(os.Environ(),
 		"APPDATA="+config, "HOME="+config, "XDG_CONFIG_HOME="+config,
 		"HIVE_SERVER=", "HIVE_SESSION=", "HIVE_TOOL=", "HIVE_NAME=", "HIVE_DEV_USER=",
-		"CODEX_THREAD_ID=integration-session",
+		"T3CODE_THREAD_ID=", "CODEX_THREAD_ID=integration-session",
+		"CLAUDE_CODE_SESSION_ID=", "CLAUDE_SESSION_ID=", "PI_SESSION_ID=",
 	)
 	cmd := func(ctx context.Context, user string, args ...string) *exec.Cmd {
 		command := exec.CommandContext(ctx, hive, append([]string{"--dev-user", user}, args...)...)
@@ -56,7 +72,13 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		transport := &mcp.CommandTransport{Command: cmd(processCtx, user, append(args, "mcp")...)}
-		session, err := mcp.NewClient(&mcp.Implementation{Name: "hive-integration", Version: "1"}, nil).Connect(ctx, transport, nil)
+		caps := &mcp.ClientCapabilities{}
+		caps.AddExtension("io.modelcontextprotocol/events", map[string]any{})
+		client := mcp.NewClient(&mcp.Implementation{Name: "hive-integration", Version: "1"}, &mcp.ClientOptions{Capabilities: caps})
+		if err := mcp.AddSendingCustomMethod[*eventPoll, *eventPage](client, "events/poll"); err != nil {
+			t.Fatal(err)
+		}
+		session, err := client.Connect(ctx, transport, nil)
 		if err != nil {
 			t.Fatalf("connect MCP for %s: %v", user, err)
 		}
@@ -89,6 +111,18 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 		}
 		return out
 	}
+
+	// Discovery works before setup, without connecting as a human.
+	env = append(env, "CODEX_THREAD_ID=")
+	unbound := startMCP("alice")
+	skill, err := unbound.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "skill://hive/SKILL.md"})
+	if err != nil || len(skill.Contents) != 1 || !strings.Contains(skill.Contents[0].Text, "hive_inbox") {
+		t.Fatalf("unbound skill discovery: %v", err)
+	}
+	if state, err := unbound.CallTool(t.Context(), &mcp.CallToolParams{Name: "hive_state"}); err != nil || !state.IsError {
+		t.Fatalf("unbound process must fail closed: %+v %v", state, err)
+	}
+	env = append(env, "CODEX_THREAD_ID=integration-session")
 
 	// Connect as a human even though the workspace shell exposes a Codex session.
 	human := cli("alice", "connect", server).Me
@@ -158,6 +192,52 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	tool(aliceMCP, "hive_ack", map[string]any{"notification": pending[0].ID})
 	if wait := cli("alice", "wait", "--timeout", "50ms"); !wait.TimedOut || len(wait.Notifications) != 0 {
 		t.Fatalf("MCP acknowledgement should be visible in CLI and wait should time out, got %+v", wait)
+	}
+
+	// T3 and a standalone provider may supply the same raw ID.
+	env = append(env, "T3CODE_THREAD_ID=integration-session")
+	thread := cli("alice", "state").Me
+	if thread == nil || thread.ID == question.AuthorID || thread.OwnerID != human.ID || thread.Tool != "t3code" {
+		t.Fatalf("expected a separate T3 agent owned by Alice, got %+v", thread)
+	}
+	cli("alice", "join", channel.ID)
+	poll := func(session *mcp.ClientSession, cursor *string) *eventPage {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		result, err := mcp.CallCustomMethod[*eventPoll, *eventPage](ctx, session, "events/poll", &eventPoll{Name: "hive.mention", Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	initial := poll(startMCP("alice"), nil)
+	if initial.Cursor == "" || initial.Events == nil || len(initial.Events) != 0 {
+		t.Fatalf("invalid bootstrap: %+v", initial)
+	}
+	mention := cli("alice", "--human", "send", channel.ID, "@"+thread.Handle+" please review").Message
+
+	// Resume the same T3 thread via MCP after switching from Codex to Pi.
+	env = append(env, "CODEX_THREAD_ID=", "PI_SESSION_ID=pi-session")
+	resumedMCP := startMCP("alice")
+	delivered := poll(resumedMCP, &initial.Cursor)
+	if delivered.Cursor == initial.Cursor || len(delivered.Events) != 1 || delivered.Events[0].Data["messageId"] != mention.ID {
+		t.Fatalf("mention missing after restart: %+v", delivered)
+	}
+	if next := poll(resumedMCP, &delivered.Cursor); len(next.Events) != 0 {
+		t.Fatalf("duplicate event: %+v", next)
+	}
+	resumedThread := tool(resumedMCP, "hive_state", nil)
+	if resumedThread.Me == nil || resumedThread.Me.ID != thread.ID || len(resumedThread.Notifications) != 1 {
+		t.Fatalf("expected the original T3 identity and inbox, got %+v", resumedThread)
+	}
+	if resumedThread.Notifications[0].ID != delivered.Events[0].ID {
+		t.Fatal("event and inbox disagree")
+	}
+	env = append(env, "T3CODE_THREAD_ID=other-thread")
+	other := tool(startMCP("alice"), "hive_state", nil)
+	if other.Me == nil || other.Me.ID == thread.ID || other.Me.Tool != "t3code" || len(other.Notifications) != 0 {
+		t.Fatalf("expected an independent T3 identity and inbox, got %+v", other)
 	}
 }
 

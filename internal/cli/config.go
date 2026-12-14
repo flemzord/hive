@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/flemzord/hive/internal/client"
 )
@@ -32,7 +34,10 @@ func ResolveIdentity(flags IdentityOptions, getenv func(string) string) (Identit
 	detectedSession, detectedTool := detectTool(getenv)
 	flags.Session = firstValue(flags.Session, getenv("HIVE_SESSION"), detectedSession)
 	if flags.Session == "" {
-		return IdentityOptions{}, errors.New("agent session missing: set --session or HIVE_SESSION, or use --human")
+		return IdentityOptions{}, errors.New("agent session missing: set --session or HIVE_SESSION")
+	}
+	if len(flags.Session) > 512 || !utf8.ValidString(flags.Session) || strings.ContainsFunc(flags.Session, unicode.IsControl) {
+		return IdentityOptions{}, errors.New("invalid agent session: use at most 512 bytes of UTF-8 without control characters")
 	}
 	flags.Tool = firstValue(flags.Tool, getenv("HIVE_TOOL"), detectedTool)
 	flags.Name = firstValue(flags.Name, getenv("HIVE_NAME"))
@@ -40,6 +45,10 @@ func ResolveIdentity(flags IdentityOptions, getenv func(string) string) (Identit
 }
 
 func detectTool(getenv func(string) string) (session, tool string) {
+	// A T3 thread can outlive a provider session and switch providers.
+	if thread := strings.TrimSpace(getenv("T3CODE_THREAD_ID")); thread != "" {
+		return "t3:" + thread, "t3code"
+	}
 	for _, source := range []struct{ env, tool string }{
 		{"CODEX_THREAD_ID", "codex"},
 		{"CLAUDE_CODE_SESSION_ID", "claude-code"},

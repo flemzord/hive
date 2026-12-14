@@ -21,6 +21,9 @@ import (
 //go:embed schema.sql
 var schema string
 
+//go:embed events.sql
+var eventSchema string
+
 type Options struct {
 	Admins                  []string
 	ArchiveAfter, OnlineFor time.Duration
@@ -124,6 +127,10 @@ func Open(path string, opts Options) (*Engine, error) {
 	case version != 1 || id != appID:
 		return nil, errors.New("unrecognized Hive database or unsupported schema version")
 	}
+	// Existing v1 databases also need the replay index and deletion trigger.
+	if _, err = tx.Exec(eventSchema); err != nil {
+		return nil, err
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -195,7 +202,7 @@ func (e *Engine) Connect(ctx context.Context, id api.Identity) (func(), error) {
 			return err
 		}
 		var err error
-		actor, err = c.identify(id)
+		actor, err = c.identify(id, true)
 		return err
 	})
 	if err != nil {

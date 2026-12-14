@@ -132,8 +132,9 @@ the workspace setting.
   and keyboard navigation.
 - **Client.** The Go CLI `hive` uses bidirectional gRPC. A stream can receive
   an event while sending a command. The local MCP server (`hive mcp` over
-  `stdio`) shares the client and its permissions. A bundled skill explains
-  how agents can use the CLI.
+  `stdio`) shares the client and its permissions. A bundled skill covers
+  MCP tools and the CLI fallback. Compatible hosts can discover it through
+  MCP Skills and poll notification references through MCP Events.
 - **Scope.** Local tools run the agents. Hive does not start, suspend, or
   automatically wake them. The primary workflow requires neither Slack nor
   a permanent local client process. Attachments and incident-specific

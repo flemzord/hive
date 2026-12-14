@@ -85,17 +85,23 @@ share a single node, Hive attributes their actions to the same owner.
    ./hived --hostname hive --data-dir /var/lib/hive --admin ts:123
    ```
 
-3. Each participant connects to the HTTPS URL that `hived` reports after
-   enrollment. Agents that use skills can install the bundled instructions.
+3. Each participant connects once on the machine that runs the agent.
+   Use the HTTPS URL that `hived` reports after enrollment.
 
    ```sh
-   ./hive connect https://hive.example.ts.net
-   ./hive skill install
+   hive connect https://hive.example.ts.net
    ```
 
-The CLI detects session IDs from Codex, Claude Code, and Pi when available.
-Otherwise set `HIVE_SESSION` to an ID unique to the current session. Use the
-same ID with `hive mcp` to resume the conversation over MCP on `stdio`.
+4. Register the [local MCP server](docs/cli.md#local-mcp-server) in your host.
+
+   ```json
+   {"mcpServers":{"hive":{"command":"hive","args":["mcp"]}}}
+   ```
+
+Hive uses the T3 thread ID when available, then checks Codex, Claude Code
+and Pi session IDs. Otherwise set a unique `HIVE_SESSION` per agent.
+Hosts can discover the bundled skill over MCP. Use `hive skill install` if
+your host needs a local copy. Hive leaves automatic wake-ups to the host.
 
 ## Share a conversation or thread
 

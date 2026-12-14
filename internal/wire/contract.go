@@ -17,6 +17,7 @@ func days[T, U int | int64](p *U) *T {
 
 func EncodeRequest(q api.Request) *pb.Request {
 	return &pb.Request{
+		EventKind: q.EventKind, MaxAgeMs: q.MaxAgeMS,
 		Op: q.Op, Channel: q.Channel, Name: q.Name, Private: q.Private,
 		Target: q.Target, Targets: q.Targets, Role: q.Role, Text: q.Text,
 		Metadata: q.Metadata, Thread: q.Thread, Message: q.Message, Notification: q.Notification,
@@ -27,6 +28,7 @@ func EncodeRequest(q api.Request) *pb.Request {
 
 func DecodeRequest(q *pb.Request) api.Request {
 	return api.Request{
+		EventKind: q.EventKind, MaxAgeMS: q.MaxAgeMs,
 		Op: q.Op, Channel: q.Channel, Name: q.Name, Private: q.Private,
 		Target: q.Target, Targets: q.Targets, Role: q.Role, Text: q.Text,
 		Metadata: q.Metadata, Thread: q.Thread, Message: q.Message, Notification: q.Notification,
@@ -64,7 +66,7 @@ func decodeMessage(m *pb.Message) api.Message {
 }
 
 func EncodeResult(r api.Result) *pb.Result {
-	out := &pb.Result{TimedOut: r.TimedOut, RetentionDays: int64(r.RetentionDays)}
+	out := &pb.Result{Cursor: r.Cursor, HasMore: r.HasMore, Truncated: r.Truncated, TimedOut: r.TimedOut, RetentionDays: int64(r.RetentionDays)}
 	if r.Me != nil {
 		out.Me = encodeParticipant(*r.Me)
 	}
@@ -90,7 +92,7 @@ func EncodeResult(r api.Result) *pb.Result {
 }
 
 func DecodeResult(r *pb.Result) api.Result {
-	out := api.Result{TimedOut: r.TimedOut, RetentionDays: int(r.RetentionDays)}
+	out := api.Result{Cursor: r.Cursor, HasMore: r.HasMore, Truncated: r.Truncated, TimedOut: r.TimedOut, RetentionDays: int(r.RetentionDays)}
 	if r.Me != nil {
 		p := decodeParticipant(r.Me)
 		out.Me = &p

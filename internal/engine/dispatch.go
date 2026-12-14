@@ -18,7 +18,8 @@ func (e *Engine) Do(ctx context.Context, id api.Identity, r api.Request) (api.Re
 		if err := c.maintainIfDue(); err != nil {
 			return err
 		}
-		p, err := c.identify(id)
+		// Passive event delivery must not extend an idle session's lifetime.
+		p, err := c.identify(id, r.Op != "events")
 		if err != nil {
 			return err
 		}
@@ -47,6 +48,8 @@ func (c *command) dispatch(r api.Request) (out api.Result, err error) {
 		}
 		err = c.row("SELECT value FROM settings WHERE key='retention'").Scan(&out.RetentionDays)
 		return
+	case "events":
+		return c.events(r)
 	case "inbox":
 		out.Notifications, err = c.inbox(r)
 		return
