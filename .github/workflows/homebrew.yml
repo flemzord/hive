@@ -30,7 +30,7 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_ANALYTICS: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Enable the runner's preinstalled Homebrew
@@ -64,7 +64,7 @@ jobs:
     timeout-minutes: 5
     concurrency: hive-homebrew-publish
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           repository: flemzord/homebrew-tap
           ref: main
