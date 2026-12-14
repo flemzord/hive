@@ -102,32 +102,21 @@ the archives and checksums for snapshots and releases. Only a push of a
 
 ## Update the public Homebrew tap
 
-After GitHub publishes a stable release, the Homebrew job installs and tests
-the Linux CLI using a temporary local tap. It also fetches and verifies
-all four Linux and macOS downloads. To verify a formula change
-against an existing release, run `gh workflow run homebrew.yml -f tag=v0.1.2`
-from the repository root. Once that check passes, a maintainer with read
-access to Hive and write access to `flemzord/homebrew-tap` updates the formula.
-Use a clean checkout of the tap. Replace the example tag with the new release.
+After a stable release, GitHub Actions renders the formula from the published
+archive digests, installs and tests the Linux CLI, and fetches all four Linux
+and macOS downloads. A separate job commits the tested formula to
+`Formula/hive.rb` on `flemzord/homebrew-tap` main. It skips unchanged formulas
+and older versions. Only the publish job checks out the tap with write access.
 
-```sh
-git clone https://github.com/flemzord/homebrew-tap.git ../homebrew-tap
-python3 scripts/homebrew.py v0.1.2 ../homebrew-tap/Formula/hive.rb
-git -C ../homebrew-tap diff -- Formula/hive.rb
-```
+The Hive Actions secret `HOMEBREW_TAP_DEPLOY_KEY` holds the private key for
+a dedicated write-enabled deploy key on the tap repository. When rotating
+the key, register the new public key on the tap, replace the secret in Hive
+and remove the old deploy key.
 
-The maintainer needs GitHub CLI to generate the formula. The script reads
-the four archive digests, the repository visibility and the tagged source
-tree. Releases through v0.1.2 predate the Apache license and bundled notices.
-Review the version, URLs, license and checksums, then commit and push only
-`Formula/hive.rb` in the tap.
-
-The script selects the download method when it generates the formula.
-While Hive is private, users need an authenticated GitHub CLI with read
-access. **After making Hive public, regenerate and publish the formula**
-even if the release tag stays the same. Homebrew will then fetch the public
-archives directly without GitHub CLI or a sign-in. Verify that the formula
-no longer contains `PrivateRelease`.
+To test a published version without updating the tap, run
+`gh workflow run homebrew.yml -f tag=v0.6.0`. If publication fails, fix the
+cause and rerun the failed jobs on the original tag run. This reuses the
+release and avoids rebuilding published binaries.
 
 With the updated tap, run `brew install flemzord/tap/hive` (or
 `brew upgrade flemzord/tap/hive` for an existing install). Then run

@@ -2,6 +2,9 @@ name: Homebrew
 
 on:
   workflow_call:
+    secrets:
+      tap_key:
+        required: true
     inputs:
       tag:
         type: string
@@ -20,6 +23,8 @@ jobs:
   install:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      formula: ${{ steps.render.outputs.formula }}
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -31,6 +36,7 @@ jobs:
       - name: Enable the runner's preinstalled Homebrew
         run: echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
       - name: Render the release formula in a local tap
+        id: render
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -38,6 +44,7 @@ jobs:
           tap="$(brew --repository flemzord/tap)"
           python3 scripts/homebrew.py "$RELEASE_TAG" "$tap/Formula/hive.rb"
           ruby -c "$tap/Formula/hive.rb"
+          echo "formula=$(base64 -w0 "$tap/Formula/hive.rb")" >> "$GITHUB_OUTPUT"
       - name: Install the CLI and check all four downloads
         env:
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.event.repository.private && github.token || '' }}
@@ -49,3 +56,42 @@ jobs:
           brew test flemzord/tap/hive
           test "$(hive --version)" = "hive ${RELEASE_TAG#v}"
           test ! -e "$(brew --prefix flemzord/tap/hive)/bin/hived"
+
+  publish:
+    needs: install
+    if: github.repository == 'flemzord/hive' && github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name == inputs.tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: hive-homebrew-publish
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: flemzord/homebrew-tap
+          ref: main
+          ssh-key: ${{ secrets.tap_key }}
+      - name: Publish the tested formula
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          FORMULA: ${{ needs.install.outputs.formula }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${RELEASE_TAG#v}"
+          file=Formula/hive.rb
+          current=$(sed -n 's/^  version "\([0-9.]*\)"$/\1/p' "$file")
+          [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if ! printf '%s\n' "$current" "$version" | sort -V -C; then
+            echo "Keeping newer Hive $current"
+            exit 0
+          fi
+          printf '%s' "$FORMULA" | base64 --decode > "$file"
+          grep -Fxq "  version \"$version\"" "$file"
+          if git diff --quiet -- "$file"; then
+            echo "Hive $version is already published"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$file"
+          git commit -m "chore(hive): update to $RELEASE_TAG"
+          git push origin HEAD:main
