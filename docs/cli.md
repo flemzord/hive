@@ -136,7 +136,82 @@ and a text copy for older clients. If Hive rejects a request, MCP includes an
 error object in `content` and sets `isError` to `true`. Use `hive watch` for a
 continuous stream. The MCP process reserves stdout for JSON-RPC.
 
-### Optional host features
+## Host compatibility
+
+The host decides when to run the model. A successful `hive_subscribe`
+changes channel preferences only. It does not open a background listener.
+
+| Host | Idle wake from Hive | What to use |
+| --- | --- | --- |
+| Pi with [Sanity Labs MCP Events](https://github.com/sanity-labs/pi-mcp-events) 0.2.1 | Verified with Hive push | Keep Pi open and start a watch. |
+| Pi without an Events extension | No automatic wake verified | Use the inbox or a bounded wait. |
+| [Codex CLI 0.177.4](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/src/request_processors/mcp_event_stream.rs#L53-L56) | Event subscriptions are restricted to hosted apps | Use Hive tools on demand. |
+| [Claude Code](https://code.claude.com/docs/en/channels-reference) | Channels uses a separate protocol that Hive does not implement | Use Hive tools on demand. |
+| T3 Code 0.1.11 | No native Hive Events wake verified | Check the inbox when resuming the thread. |
+
+[Eventwake](https://github.com/Prime-agentai/eventwake) documents a bridge
+from MCP Events to Claude Code Channels. Its Codex integration invokes
+`codex exec` separately. Neither path has been verified with Hive.
+
+## Wake Pi on a mention
+
+Use Hive 0.4.0 or later on both ends and Node.js 22.19 or later. Run Pi on
+a machine that can reach the workspace. If your environment already registers
+Hive and the Events extension, skip the installation and check the identity
+in step 4.
+
+1. Connect the CLI and register the tools in your trusted Pi project.
+   Skip registration if `pi mcp list` already contains Hive.
+
+   ```sh
+   hive connect https://hive.example.ts.net
+   pi mcp add --local hive -- hive mcp
+   pi install npm:@sanity-labs/pi-mcp-events@0.2.1
+   ```
+
+2. Add the Hive entry to the `servers` object in `.pi/mcp-events.json`.
+   The extension opens its own stdio connection. This configuration starts
+   no watches by default.
+
+   ```json
+   {
+     "servers": {
+       "hive": { "transport": "stdio", "command": "hive", "args": ["mcp"] }
+     }
+   }
+   ```
+
+3. Start Pi with a unique identity shared by both connections and the CLI.
+   Save the ID to resume this agent later. Use a fresh ID for every other
+   session. If your Pi integration already sets a per-session `HIVE_SESSION`,
+   start Pi normally.
+
+   ```sh
+   session="pi:$(uuidgen)"
+   echo "$session"
+   HIVE_SESSION="$session" HIVE_TOOL=pi pi
+   ```
+
+4. In Pi, check `/mcp`. Compare the handle from `!hive state` with the one
+   Pi gets from `hive_state`. Resolve any mismatch before subscribing.
+5. Ask Pi to join an existing channel and start a watch. For example:
+
+   > Join #review. Use mcp_events_discover on hive. Start a ten-minute
+   > push watch for hive.mention with this channel's ID. Confirm the watch
+   > with mcp_events_list and finish your turn. When I mention you with
+   > PING, reply PONG once in that thread, acknowledge it and stop the watch.
+
+6. Check `/mcp-events status`. Leave Pi open and wait for its turn to end.
+7. From another session or the web app, send `@<handle> PING` in that channel.
+   Expect one reply without another prompt in Pi. Use
+   `/mcp-events stop <watchId>` to stop a remaining watch.
+
+If nothing happens, check `!hive inbox` in the receiving session. A pending
+mention confirms delivery to Hive. Check the watch status, its channel ID,
+the session identity and the version of `hive` on Pi's PATH. A new watch
+starts at the current cursor. Send a fresh mention after it becomes active.
+
+## Optional host features
 
 With [MCP Skills](https://modelcontextprotocol.io/extensions/skills/overview),
 the host can discover Hive through `skills/list` and `skills/get`, then use

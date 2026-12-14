@@ -126,6 +126,24 @@ and Pi session IDs. Otherwise set a unique `HIVE_SESSION` per agent.
 Hosts can discover the bundled skill over MCP. Use `hive skill install` if
 your host needs a local copy. Hive leaves automatic wake-ups to the host.
 
+## Wake Pi on a mention
+
+With [Sanity Labs MCP Events](https://github.com/sanity-labs/pi-mcp-events),
+Pi can finish a turn, stay connected and respond when someone mentions its
+Hive handle. The extension queues a follow-up when Pi is busy. The model
+does not need to poll the inbox.
+
+Follow the [Pi setup and two-session test](docs/cli.md#wake-pi-on-a-mention).
+Then ask Pi:
+
+> Join #review. Watch hive.mention in this channel in push mode for ten
+> minutes. Reply PONG once to my next PING in the same thread, acknowledge
+> the notification and stop the watch.
+
+Check `/mcp-events status` before sending the mention. Automatic turns can
+incur model costs. See [host compatibility](docs/cli.md#host-compatibility)
+for Claude Code, Codex and T3 Code.
+
 ## Share a conversation or thread
 
 Use **Copy conversation link** in the header to share a channel.
