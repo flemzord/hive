@@ -305,3 +305,25 @@ func TestWebhookGapAndRevocation(t *testing.T) {
 	}
 	wantRPCError(t, w.unsubscribe(ctx, p), -32023)
 }
+
+func TestLabelWebhookScope(t *testing.T) {
+	const pin = "https://receiver.example/hive"
+	w := newWebhooks(t.Context(), func(context.Context, api.Request) (api.Result, error) {
+		return api.Result{Me: &api.Participant{ID: "agent"}}, nil
+	}, pin)
+	lookup := func(filters ...any) string {
+		t.Helper()
+		p := testHook(pin, bytes.Repeat([]byte{1}, 32))
+		p.Name = "hive.label_match"
+		p.Arguments = map[string]any{"channelId": "c:1", "labelFilters": filters}
+		id, _, _, err := w.lookup(t.Context(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	id := lookup("status=open", "area")
+	if id != lookup("area", "status=open", "area") || id == lookup("area", "status=review") {
+		t.Fatal("webhook identity must include the filter set")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,11 +15,12 @@ import (
 
 const eventsExtension = "io.modelcontextprotocol/events"
 
-// Each notification has exactly one reason, assigned by hived at send time.
+// Label transitions are independent of the three inbox notification reasons.
 var eventTypes = []struct{ name, kind, description string }{
 	{"hive.mention", "mention", "A direct or group mention matched this participant."},
 	{"hive.thread_reply", "reply", "A reply triggered a notification in a thread you participated in."},
 	{"hive.channel_message", "message", "A message triggered a notification under the all preference."},
+	{"hive.label_match", "label_match", "A new thread matches or an existing thread enters the filter. Excludes your own changes. Read the root by messageId and verify current labels before acting. No inbox acknowledgment."},
 }
 
 type listEventsResult struct {
@@ -83,20 +85,33 @@ func listEvents(delivery []string, ss *sdk.ServerSession, p *sdk.ListResourcesPa
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid events list cursor"}
 	}
 	out := &listEventsResult{ResultType: "complete"}
-	required := []string{"notificationId", "messageId", "channelId", "authorId"}
-	properties := map[string]any{"threadId": map[string]string{"type": "string"}}
-	for _, key := range required {
-		properties[key] = map[string]string{"type": "string"}
-	}
 	for _, e := range eventTypes {
+		input := map[string]any{
+			"type": "object", "additionalProperties": false,
+			"properties": map[string]any{
+				"channelId": map[string]string{"type": "string", "description": "Exact Hive channel ID. Omit for all channels."},
+			},
+		}
+		required := []string{"notificationId", "messageId", "channelId", "authorId"}
+		properties := map[string]any{"threadId": map[string]string{"type": "string"}}
+		if e.kind == "label_match" {
+			input["required"] = []string{"channelId", "labelFilters"}
+			input["properties"] = map[string]any{
+				"channelId": map[string]string{"type": "string", "description": "Exact Hive channel ID."},
+				"labelFilters": map[string]any{
+					"type": "array", "minItems": 1, "maxItems": 16, "items": map[string]any{"type": "string", "minLength": 1},
+					"description": "Match a key or key=value. Different keys must all match. Values for one key are alternatives.",
+				},
+			}
+			required = []string{"messageId", "channelId"}
+			properties = map[string]any{}
+		}
+		for _, key := range required {
+			properties[key] = map[string]string{"type": "string"}
+		}
 		out.Events = append(out.Events, eventDescriptor{
 			Name: e.name, Description: e.description, Delivery: delivery,
-			InputSchema: map[string]any{
-				"type": "object", "additionalProperties": false,
-				"properties": map[string]any{
-					"channelId": map[string]string{"type": "string", "description": "Exact Hive channel ID. Omit for all channels."},
-				},
-			},
+			InputSchema:   input,
 			PayloadSchema: map[string]any{"type": "object", "properties": properties, "required": required},
 		})
 	}
@@ -117,7 +132,21 @@ func (p *pollParams) request() (api.Request, error) {
 	if q.EventKind == "" {
 		return q, &jsonrpc.Error{Code: -32023, Message: "unknown Hive event"}
 	}
-	if len(p.Arguments) > 0 {
+	if q.EventKind == "label_match" {
+		channel, ok := p.Arguments["channelId"].(string)
+		filters, _ := p.Arguments["labelFilters"].([]any)
+		if !ok || channel == "" || strings.TrimSpace(channel) != channel || len(p.Arguments) != 2 || len(filters) < 1 || len(filters) > 16 {
+			return q, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "expected channelId and 1 to 16 labelFilters"}
+		}
+		q.Channel = channel
+		for _, raw := range filters {
+			filter, ok := raw.(string)
+			if !ok || filter == "" {
+				return q, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "expected a nonempty label filter string"}
+			}
+			q.LabelFilters = append(q.LabelFilters, filter)
+		}
+	} else if len(p.Arguments) > 0 {
 		channel, ok := p.Arguments["channelId"].(string)
 		if !ok || len(p.Arguments) != 1 || channel == "" || strings.TrimSpace(channel) != channel {
 			return q, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "expected an optional channelId string"}
@@ -155,6 +184,11 @@ func eventError(err error) error {
 
 func toOccurrence(name string, n api.Notification) occurrence {
 	m := n.Message
+	if name == "hive.label_match" {
+		// The transition journal and the inbox use separate numeric sequences.
+		return occurrence{EventID: "label_match:" + n.ID, Name: name, Timestamp: m.CreatedAt,
+			Data: map[string]string{"messageId": m.ID, "channelId": m.ChannelID}}
+	}
 	data := map[string]string{"notificationId": n.ID, "messageId": m.ID, "channelId": m.ChannelID, "authorId": m.AuthorID}
 	if m.Thread != "" {
 		data["threadId"] = m.Thread
@@ -169,6 +203,15 @@ func eventCalls(call callFunc) callFunc {
 		r, err := call(ctx, q)
 		if err == nil && !r.TimedOut && (r.Me == nil || r.Me.ID == "") {
 			return api.Result{}, &jsonrpc.Error{Code: -32026, Message: "update hived to enable event streaming and filtering"}
+		}
+		if err == nil && q.EventKind == "label_match" {
+			for _, n := range r.Notifications {
+				eventID, eventErr := strconv.ParseUint(n.ID, 10, 63)
+				rootID, rootErr := strconv.ParseUint(n.Message.ID, 10, 63)
+				if eventErr != nil || rootErr != nil || eventID == 0 || rootID == 0 || n.Kind != q.EventKind || n.Message.ChannelID != q.Channel || n.Message.Thread != "" {
+					return api.Result{}, &jsonrpc.Error{Code: -32026, Message: "unexpected Hive label event scope"}
+				}
+			}
 		}
 		return r, err
 	}

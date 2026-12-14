@@ -66,12 +66,20 @@ func decodeParticipant(p *pb.Participant) api.Participant {
 }
 
 func encodeChannel(c api.Channel) *pb.Channel {
-	return &pb.Channel{Id: c.ID, Name: c.Name, Kind: c.Kind, Members: c.Members, Listening: c.Listening, Admins: c.Admins,
+	var listeners []*pb.LabelListener
+	for _, l := range c.LabelListeners {
+		listeners = append(listeners, &pb.LabelListener{ParticipantId: l.ParticipantID, LabelFilters: l.LabelFilters})
+	}
+	return &pb.Channel{LabelListeners: listeners, Id: c.ID, Name: c.Name, Kind: c.Kind, Members: c.Members, Listening: c.Listening, Admins: c.Admins,
 		Archived: c.Archived, Level: c.Level, RetentionDays: days[int64](c.RetentionDays), ReadUntil: c.ReadUntil, Unread: int64(c.Unread)}
 }
 
 func decodeChannel(c *pb.Channel) api.Channel {
-	return api.Channel{ID: c.Id, Name: c.Name, Kind: c.Kind, Members: c.Members, Listening: c.Listening, Admins: c.Admins,
+	var listeners []api.LabelListener
+	for _, l := range c.LabelListeners {
+		listeners = append(listeners, api.LabelListener{ParticipantID: l.GetParticipantId(), LabelFilters: l.GetLabelFilters()})
+	}
+	return api.Channel{LabelListeners: listeners, ID: c.Id, Name: c.Name, Kind: c.Kind, Members: c.Members, Listening: c.Listening, Admins: c.Admins,
 		Archived: c.Archived, Level: c.Level, RetentionDays: days[int](c.RetentionDays), ReadUntil: c.ReadUntil, Unread: int(c.Unread)}
 }
 

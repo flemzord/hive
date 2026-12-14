@@ -405,6 +405,12 @@ it("shows the stable handle and activity of a renamed agent", async () => {
               kind: "public",
               members: ["alice", "agent1"],
               listening: ["agent1"],
+              label_listeners: [
+                {
+                  participant_id: "agent1",
+                  label_filters: ["area=api", "status=open"],
+                },
+              ],
               unread: 0,
             },
           ],
@@ -418,6 +424,10 @@ it("shows the stable handle and activity of a renamed agent", async () => {
   expect(screen.getByText("@codex-team")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Members"));
   expect(screen.getByText("Reviewing the migration")).toBeTruthy();
+  expect(
+    screen.getByText("Watching labels").parentElement?.textContent,
+  ).toContain("area=api");
+  expect(screen.getByText("status=open")).toBeTruthy();
   expect(screen.getByText("Listening").parentElement?.textContent).toContain(
     "Working",
   );

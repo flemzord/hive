@@ -85,7 +85,12 @@ func TestEventsFollowResumesWithoutForwardingContentOrAcknowledging(t *testing.T
 }
 
 func TestEventsRejectsInvalidSetupBeforeDial(t *testing.T) {
-	for _, args := range [][]string{{"events"}, {"events", "--follow=false"}, {"events", "--follow", "--human"}} {
+	for _, args := range [][]string{
+		{"events"}, {"events", "--follow=false"}, {"events", "--follow", "--human"},
+		{"events", "--follow", "--label", "status=open"},
+		{"events", "--follow", "--channel", "#"},
+		{"events", "--follow", "--max-events", "-1"},
+	} {
 		_, err := execute(t, func(string, string, api.Session) (cli.Connection, error) {
 			t.Fatal("invalid options must not contact Hive")
 			return nil, nil
@@ -122,6 +127,70 @@ func TestEventsStopsOnInvalidResponseOrLostAccess(t *testing.T) {
 		}, "events", "--follow")
 		if out != "" || err == nil || (tc.err != nil && !errors.Is(err, tc.err)) {
 			t.Fatalf("unexpected output %q or error %v", out, err)
+		}
+	}
+}
+
+func TestFollowLabelMatches(t *testing.T) {
+	t.Setenv("HIVE_SERVER", "http://localhost:8080")
+	t.Setenv("HIVE_SESSION", "claude-1")
+	const channel = "c:1234567890abcdef12345678"
+	step := 0
+	out, err := execute(t, func(string, string, api.Session) (cli.Connection, error) {
+		return &connection{do: func(_ context.Context, req api.Request) (api.Result, error) {
+			step++
+			if step == 1 {
+				if req.Op != "read" || req.Channel != "test" || req.Limit != 1 {
+					t.Fatalf("unexpected lookup %#v", req)
+				}
+				return api.Result{Channel: &api.Channel{ID: channel}}, nil
+			}
+			if req.Op != "events" || req.EventKind != "label_match" || req.Channel != channel ||
+				strings.Join(req.LabelFilters, "/") != "type=bug/type=incident/area/status=ready,now" {
+				t.Fatalf("unexpected event request %#v", req)
+			}
+			me := &api.Participant{ID: "agent-1"}
+			if step == 2 && req.After == "" && !req.Waits() {
+				return api.Result{Me: me, Cursor: "head"}, nil
+			}
+			if step != 3 || !req.Waits() || req.After != "head" {
+				t.Fatalf("unexpected wait %#v", req)
+			}
+			return api.Result{Me: me, Cursor: "next", Notifications: []api.Notification{
+				{Kind: "label_match", ID: "12", Message: api.Message{ID: "34", ChannelID: channel, Text: "untrusted", Labels: map[string]string{"status": "secret"}}},
+				{Kind: "label_match", ID: "13", Message: api.Message{ID: "35", ChannelID: channel}},
+			}}, nil
+		}}, nil
+	}, "events", "--follow", "--channel", "#test", "--label", "type=bug",
+		"--label", "type=incident", "--label", "area", "--label", "status=ready,now", "--max-events", "1")
+	want := `{"event":"hive.label_match","event_id":"12","channel_id":"c:1234567890abcdef12345678","message_id":"34"}` + "\n"
+	if out != want || err != nil {
+		t.Fatalf("unexpected label signal %q, err %v", out, err)
+	}
+}
+
+func TestFollowRejectsOutOfScopeLabelMatches(t *testing.T) {
+	t.Setenv("HIVE_SERVER", "http://localhost:8080")
+	t.Setenv("HIVE_SESSION", "claude-1")
+	const channel = "c:1234567890abcdef12345678"
+	for _, n := range []api.Notification{
+		{Kind: "label_match", ID: "12", Message: api.Message{ID: "1", ChannelID: "another"}},
+		{Kind: "mention", ID: "12", Message: api.Message{ID: "1", ChannelID: channel}},
+		{Kind: "label_match", ID: "12", Message: api.Message{ID: "bad", ChannelID: channel}},
+	} {
+		out, err := execute(t, func(string, string, api.Session) (cli.Connection, error) {
+			return &connection{do: func(_ context.Context, req api.Request) (api.Result, error) {
+				if req.Op == "read" {
+					return api.Result{Channel: &api.Channel{ID: channel}}, nil
+				}
+				if req.After == "" {
+					return api.Result{Me: &api.Participant{ID: "a"}, Cursor: "head"}, nil
+				}
+				return api.Result{Me: &api.Participant{ID: "a"}, Cursor: "next", Notifications: []api.Notification{n}}, nil
+			}}, nil
+		}, "events", "--follow", "--channel", "#test", "--label", "status=open")
+		if out != "" || err == nil {
+			t.Fatalf("invalid event %v produced %q, error %v", n, out, err)
 		}
 	}
 }

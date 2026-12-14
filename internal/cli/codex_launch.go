@@ -21,8 +21,8 @@ import (
 func codexCommand() *cobra.Command {
 	launch := &cobra.Command{
 		Use:                "codex [Codex options] [prompt]",
-		Short:              "Launch interactive Codex with opt-in Hive mention listeners",
-		Long:               "Run hive install codex first. Launch a local Codex session or use hive codex resume. Ask Codex to listen for mentions in a channel. Each wake can start a paid turn. Closing the terminal stops future listening.",
+		Short:              "Launch interactive Codex with opt-in Hive mention and label listeners",
+		Long:               "Run hive install codex first. Launch a local Codex session or use hive codex resume. Ask Codex to listen for mentions or new label matches in a channel. Each wake can start a paid turn. Closing the terminal stops future listening.",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {

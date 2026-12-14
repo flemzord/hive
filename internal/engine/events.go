@@ -12,6 +12,10 @@ import (
 func (c *command) events(r api.Request) (out api.Result, err error) {
 	switch r.EventKind {
 	case "mention", "reply", "message":
+	case "label_match":
+		if r.Channel == "" || len(r.LabelFilters) == 0 {
+			return out, invalid("label matches require a channel ID and label filters")
+		}
 	default:
 		return out, invalid("invalid event kind")
 	}
@@ -49,6 +53,12 @@ func (c *command) events(r api.Request) (out api.Result, err error) {
 		args = append(args, r.Channel)
 		gap = "SELECT last_deleted FROM channel_event_gaps WHERE participant=?1 AND reason=?4 AND conversation=?5"
 	}
+	if r.EventKind == "label_match" {
+		if len(r.LabelFilters) > maxLabels {
+			return out, invalid("expected at most 16 label filters")
+		}
+		scope += filterScope(r.LabelFilters) + "/"
+	}
 	cursor := func(pos int64) string {
 		return base64.RawURLEncoding.EncodeToString([]byte(scope + number(pos)))
 	}
@@ -62,6 +72,9 @@ func (c *command) events(r api.Request) (out api.Result, err error) {
 		}
 	}
 
+	if r.EventKind == "label_match" {
+		return c.labelEvents(r, after, limit, cursor)
+	}
 	// Never use a workspace-wide sequence as a watermark. Activity belonging
 	// to other participants must not change this cursor.
 	var latest, deleted int64

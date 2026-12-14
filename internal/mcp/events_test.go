@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,12 +74,20 @@ func TestEventDiscoveryAndPoll(t *testing.T) {
 		t.Fatal("missing Events capability")
 	}
 	list, err := sdk.CallCustomMethod[*sdk.ListResourcesParams, *listEventsResult](t.Context(), cs, "events/list", &sdk.ListResourcesParams{})
-	if err != nil || list.ResultType != "complete" || len(list.Events) != 3 {
+	if err != nil || list.ResultType != "complete" || len(list.Events) != 4 {
 		t.Fatalf("events/list: %+v %v", list, err)
 	}
 	for i, d := range list.Events {
 		if len(d.Delivery) != 1 || d.Delivery[0] != "poll" || d.InputSchema["type"] != "object" || d.PayloadSchema["type"] != "object" {
 			t.Fatalf("invalid descriptor: %+v", d)
+		}
+		if d.Name == "hive.label_match" {
+			required, _ := json.Marshal(d.InputSchema["required"])
+			payload, _ := json.Marshal(d.PayloadSchema["required"])
+			if string(required) != `["channelId","labelFilters"]` || string(payload) != `["messageId","channelId"]` {
+				t.Fatalf("invalid label event schema: %+v", d)
+			}
+			continue
 		}
 		age, limit, cursor := int64(30000), int64(1), "start"
 		out, err := sdk.CallCustomMethod[*pollParams, *pollResult](t.Context(), cs, "events/poll", &pollParams{Name: d.Name, MaxAgeMS: &age, MaxEvents: &limit, Cursor: &cursor})
@@ -111,6 +120,13 @@ func TestInvalidEventSubscription(t *testing.T) {
 		{pollParams{}, -32602},
 		{pollParams{Name: "unknown"}, -32023},
 		{pollParams{Name: "hive.direct_message"}, -32023},
+		{pollParams{Name: "hive.label_match"}, -32602},
+		{pollParams{Name: "hive.label_match", Arguments: map[string]any{"channelId": "c:1"}}, -32602},
+		{pollParams{Name: "hive.label_match", Arguments: map[string]any{"labelFilters": []string{"area"}}}, -32602},
+		{pollParams{Name: "hive.label_match", Arguments: map[string]any{"channelId": "c:1", "labelFilters": []string{}}}, -32602},
+		{pollParams{Name: "hive.label_match", Arguments: map[string]any{"channelId": "c:1", "labelFilters": []any{"area", 123}}}, -32602},
+		{pollParams{Name: "hive.label_match", Arguments: map[string]any{"channelId": "c:1", "labelFilters": []string{"area"}, "owner": "a"}}, -32602},
+		{pollParams{Name: "hive.mention", Arguments: map[string]any{"channelId": "c:1", "labelFilters": []string{"area"}}}, -32602},
 		{pollParams{Name: "hive.mention", Arguments: map[string]any{"owner": "other"}}, -32602},
 		{pollParams{Name: "hive.mention", Cursor: &empty}, -32602},
 		{pollParams{Name: "hive.mention", MaxEvents: &zero}, -32602},
@@ -174,5 +190,43 @@ func TestMissingExtensionParams(t *testing.T) {
 		} else if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestLabelEventPoll(t *testing.T) {
+	filters := []string{"area", "status=open", "status=ready"}
+	cursor := "old"
+	cs := eventClient(t, "2026-07-28", true, func(_ context.Context, q api.Request) (api.Result, error) {
+		if q.Op != "events" || q.EventKind != "label_match" || q.Channel != "c:1" || !slices.Equal(q.LabelFilters, filters) || q.After != "old" {
+			t.Errorf("unexpected label event query %+v", q)
+		}
+		return api.Result{Me: &api.Participant{ID: "viewer"}, Cursor: "new", Notifications: []api.Notification{
+			{ID: "11", Kind: "label_match", Message: api.Message{ID: "42", ChannelID: "c:1", CreatedAt: "2026-12-14T12:00:00Z", AuthorID: "other", Text: "private", Labels: map[string]string{"area": "web"}}},
+		}}, nil
+	})
+	for range 2 {
+		out, err := sdk.CallCustomMethod[*pollParams, *pollResult](t.Context(), cs, "events/poll", &pollParams{Name: "hive.label_match", Arguments: map[string]any{"channelId": "c:1", "labelFilters": filters}, Cursor: &cursor})
+		if err != nil || len(out.Events) != 1 || out.Cursor != "new" {
+			t.Fatalf("poll: %+v %v", out, err)
+		}
+		e := out.Events[0]
+		if e.EventID != "label_match:11" || e.Name != "hive.label_match" || e.Timestamp != "2026-12-14T12:00:00Z" || len(e.Data) != 2 || e.Data["messageId"] != "42" || e.Data["channelId"] != "c:1" {
+			t.Fatalf("unexpected occurrence %+v", e)
+		}
+	}
+}
+
+func TestLabelEventScope(t *testing.T) {
+	for _, n := range []api.Notification{
+		{ID: "3", Kind: "mention", Message: api.Message{ID: "42", ChannelID: "c:1"}},
+		{ID: "3", Kind: "label_match", Message: api.Message{ID: "42", ChannelID: "c:2"}},
+		{ID: "3", Kind: "label_match", Message: api.Message{ID: "42", ChannelID: "c:1", Thread: "4"}},
+		{ID: "3", Kind: "label_match", Message: api.Message{ID: "invalid", ChannelID: "c:1"}},
+	} {
+		call := eventCalls(func(context.Context, api.Request) (api.Result, error) {
+			return api.Result{Me: &api.Participant{ID: "viewer"}, Notifications: []api.Notification{n}}, nil
+		})
+		_, err := call(t.Context(), api.Request{EventKind: "label_match", Channel: "c:1"})
+		wantRPCError(t, err, -32026)
 	}
 }

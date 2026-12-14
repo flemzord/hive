@@ -33,7 +33,7 @@ func (e *Engine) Do(ctx context.Context, id api.Identity, r api.Request) (api.Re
 	return result, nil
 }
 func (c *command) dispatch(r api.Request) (out api.Result, err error) {
-	if (len(r.LabelFilters) > 0 && r.Op != "read") ||
+	if (len(r.LabelFilters) > 0 && r.Op != "read" && !(r.Op == "events" && r.EventKind == "label_match")) ||
 		(len(r.Labels) > 0 && r.Op != "send" && r.Op != "label") ||
 		(len(r.IfLabels)+len(r.Unset)+len(r.IfUnset) > 0 && r.Op != "label") {
 		return out, invalid("unexpected label fields for operation")

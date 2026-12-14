@@ -574,3 +574,76 @@ test("labels follow thread links, retain history and keep hidden notifications u
   await page.getByRole("button", { name: "Save labels" }).click();
   await expect(root.locator(".label-chip")).toHaveCount(0);
 });
+
+test("label watches show their filters and emit only a matching root", async ({
+  workspace: { url, cli },
+  page,
+}) => {
+  cli("alice", "", "channels", "create", "bugs");
+  cli("bruno", "Reviewer", "join", "bugs");
+  await page.goto(url);
+  await page.getByRole("button", { name: "Members", exact: true }).click();
+  const members = page.getByRole("dialog");
+  const listener = spawn(exe("hive"), [
+    "--server",
+    url,
+    "--dev-user",
+    "bruno",
+    "--session",
+    "Reviewer",
+    "--name",
+    "Reviewer",
+    "events",
+    "--follow",
+    "--channel",
+    "#bugs",
+    "--label",
+    "type=bug",
+    "--label",
+    "status=open",
+    "--max-events",
+    "1",
+  ]);
+  const stopped = once(listener, "exit");
+  let output = "";
+  listener.stdout.on("data", (chunk) => (output += chunk));
+  try {
+    await expect(members.getByText("Watching labels")).toBeVisible();
+    await expect(members.getByText("type=bug")).toBeVisible();
+    await expect(members.getByText("status=open")).toBeVisible();
+    await expect(members.getByText("Listening", { exact: true })).toHaveCount(
+      0,
+    );
+    cli(
+      "alice",
+      "",
+      "send",
+      "bugs",
+      "Unrelated task",
+      "--label",
+      "type=task",
+      "--label",
+      "status=open",
+    );
+    const root = cli(
+      "alice",
+      "",
+      "send",
+      "bugs",
+      "New bug",
+      "--label",
+      "type=bug",
+    ).message!;
+    cli("alice", "", "label", "bugs", root.id, "status=open");
+    await expect.poll(() => output).toContain("hive.label_match");
+    expect(JSON.parse(output)).toMatchObject({
+      event: "hive.label_match",
+      message_id: root.id,
+      channel_id: root.channel_id,
+    });
+    await expect(members.getByText("Watching labels")).toHaveCount(0);
+  } finally {
+    listener.kill();
+    await stopped;
+  }
+});

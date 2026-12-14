@@ -48,18 +48,29 @@ func checkLabels(values map[string]string, absent []string) error {
 
 // Match on the root before applying the message cursor and page limit.
 // Repeated values for a key are alternatives. A bare key accepts any value.
-func labelFilter(filters []string) (string, []any, error) {
+func filterGroups(filters []string) (map[string][]string, error) {
 	if len(filters) > maxLabels {
-		return "", nil, invalid("expected at most 16 label filters")
+		return nil, invalid("expected at most 16 label filters")
 	}
 	values := map[string][]string{}
 	for _, f := range filters {
 		k, v, eq := strings.Cut(f, "=")
 		if !validLabelKey(k) || (eq && !validLabelValue(v)) {
-			return "", nil, invalid("invalid label filter")
+			return nil, invalid("invalid label filter")
 		}
 		values[k] = append(values[k], v)
 	}
+	return values, nil
+}
+func labelFilter(filters []string) (string, []any, error) {
+	values, err := filterGroups(filters)
+	if err != nil {
+		return "", nil, err
+	}
+	query, args := labelFilterSQL(values)
+	return query, args, nil
+}
+func labelFilterSQL(values map[string][]string) (string, []any) {
 	var query strings.Builder
 	var args []any
 	for _, k := range slices.Sorted(maps.Keys(values)) {
@@ -73,7 +84,7 @@ func labelFilter(filters []string) (string, []any, error) {
 		}
 		query.WriteString(")")
 	}
-	return query.String(), args, nil
+	return query.String(), args
 }
 
 func (c *command) labelOperation(ch conversation, r api.Request) (api.Result, error) {
@@ -155,6 +166,7 @@ func (c *command) applyLabels(msg *api.Message, id int64, r api.Request) error {
 	if msg.Labels == nil {
 		msg.Labels = map[string]string{}
 	}
+	before := maps.Clone(msg.Labels)
 	keys := append(slices.Sorted(maps.Keys(r.Labels)), r.Unset...)
 	for _, k := range keys {
 		old, next := msg.Labels[k], r.Labels[k]
@@ -178,6 +190,11 @@ func (c *command) applyLabels(msg *api.Message, id int64, r api.Request) error {
 	}
 	if len(msg.Labels) > maxLabels {
 		return invalid("expected at most 16 labels")
+	}
+	if !maps.Equal(before, msg.Labels) {
+		if err := c.recordLabelTransition(msg, id, before); err != nil {
+			return err
+		}
 	}
 	// Bound the audit trail even in channels with unlimited retention.
 	if r.Op == "label" {

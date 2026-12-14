@@ -845,9 +845,10 @@ type Channel struct {
 	ReadUntil     string                 `protobuf:"bytes,10,opt,name=read_until,json=readUntil,proto3" json:"read_until,omitempty"`
 	Unread        int64                  `protobuf:"varint,11,opt,name=unread,proto3" json:"unread,omitempty"`
 	// Member IDs with an active mention stream covering this channel.
-	Listening     []string `protobuf:"bytes,12,rep,name=listening,proto3" json:"listening,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Listening      []string         `protobuf:"bytes,12,rep,name=listening,proto3" json:"listening,omitempty"`
+	LabelListeners []*LabelListener `protobuf:"bytes,13,rep,name=label_listeners,json=labelListeners,proto3" json:"label_listeners,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Channel) Reset() {
@@ -957,6 +958,65 @@ func (x *Channel) GetListening() []string {
 	return nil
 }
 
+func (x *Channel) GetLabelListeners() []*LabelListener {
+	if x != nil {
+		return x.LabelListeners
+	}
+	return nil
+}
+
+type LabelListener struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ParticipantId string                 `protobuf:"bytes,1,opt,name=participant_id,json=participantId,proto3" json:"participant_id,omitempty"`
+	LabelFilters  []string               `protobuf:"bytes,2,rep,name=label_filters,json=labelFilters,proto3" json:"label_filters,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LabelListener) Reset() {
+	*x = LabelListener{}
+	mi := &file_proto_hive_v1_hive_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LabelListener) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LabelListener) ProtoMessage() {}
+
+func (x *LabelListener) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_hive_v1_hive_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LabelListener.ProtoReflect.Descriptor instead.
+func (*LabelListener) Descriptor() ([]byte, []int) {
+	return file_proto_hive_v1_hive_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *LabelListener) GetParticipantId() string {
+	if x != nil {
+		return x.ParticipantId
+	}
+	return ""
+}
+
+func (x *LabelListener) GetLabelFilters() []string {
+	if x != nil {
+		return x.LabelFilters
+	}
+	return nil
+}
+
 type Message struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -973,7 +1033,7 @@ type Message struct {
 
 func (x *Message) Reset() {
 	*x = Message{}
-	mi := &file_proto_hive_v1_hive_proto_msgTypes[8]
+	mi := &file_proto_hive_v1_hive_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -985,7 +1045,7 @@ func (x *Message) String() string {
 func (*Message) ProtoMessage() {}
 
 func (x *Message) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_hive_v1_hive_proto_msgTypes[8]
+	mi := &file_proto_hive_v1_hive_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -998,7 +1058,7 @@ func (x *Message) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Message.ProtoReflect.Descriptor instead.
 func (*Message) Descriptor() ([]byte, []int) {
-	return file_proto_hive_v1_hive_proto_rawDescGZIP(), []int{8}
+	return file_proto_hive_v1_hive_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Message) GetId() string {
@@ -1068,7 +1128,7 @@ type Notification struct {
 
 func (x *Notification) Reset() {
 	*x = Notification{}
-	mi := &file_proto_hive_v1_hive_proto_msgTypes[9]
+	mi := &file_proto_hive_v1_hive_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1080,7 +1140,7 @@ func (x *Notification) String() string {
 func (*Notification) ProtoMessage() {}
 
 func (x *Notification) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_hive_v1_hive_proto_msgTypes[9]
+	mi := &file_proto_hive_v1_hive_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1093,7 +1153,7 @@ func (x *Notification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Notification.ProtoReflect.Descriptor instead.
 func (*Notification) Descriptor() ([]byte, []int) {
-	return file_proto_hive_v1_hive_proto_rawDescGZIP(), []int{9}
+	return file_proto_hive_v1_hive_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Notification) GetId() string {
@@ -1127,7 +1187,7 @@ type Error struct {
 
 func (x *Error) Reset() {
 	*x = Error{}
-	mi := &file_proto_hive_v1_hive_proto_msgTypes[10]
+	mi := &file_proto_hive_v1_hive_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1139,7 +1199,7 @@ func (x *Error) String() string {
 func (*Error) ProtoMessage() {}
 
 func (x *Error) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_hive_v1_hive_proto_msgTypes[10]
+	mi := &file_proto_hive_v1_hive_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1152,7 +1212,7 @@ func (x *Error) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Error.ProtoReflect.Descriptor instead.
 func (*Error) Descriptor() ([]byte, []int) {
-	return file_proto_hive_v1_hive_proto_rawDescGZIP(), []int{10}
+	return file_proto_hive_v1_hive_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Error) GetCode() string {
@@ -1264,7 +1324,7 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"\x06status\x18\b \x01(\tR\x06status\x12\x16\n" +
 	"\x06detail\x18\t \x01(\tR\x06detail\x12\x1b\n" +
 	"\tlast_seen\x18\n" +
-	" \x01(\tR\blastSeen\"\xca\x02\n" +
+	" \x01(\tR\blastSeen\"\x8b\x03\n" +
 	"\aChannel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1278,8 +1338,12 @@ const file_proto_hive_v1_hive_proto_rawDesc = "" +
 	"read_until\x18\n" +
 	" \x01(\tR\treadUntil\x12\x16\n" +
 	"\x06unread\x18\v \x01(\x03R\x06unread\x12\x1c\n" +
-	"\tlistening\x18\f \x03(\tR\tlisteningB\x11\n" +
-	"\x0f_retention_daysJ\x04\b\x06\x10\aR\tobservers\"\xad\x02\n" +
+	"\tlistening\x18\f \x03(\tR\tlistening\x12?\n" +
+	"\x0flabel_listeners\x18\r \x03(\v2\x16.hive.v1.LabelListenerR\x0elabelListenersB\x11\n" +
+	"\x0f_retention_daysJ\x04\b\x06\x10\aR\tobservers\"[\n" +
+	"\rLabelListener\x12%\n" +
+	"\x0eparticipant_id\x18\x01 \x01(\tR\rparticipantId\x12#\n" +
+	"\rlabel_filters\x18\x02 \x03(\tR\flabelFilters\"\xad\x02\n" +
 	"\aMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1316,47 +1380,49 @@ func file_proto_hive_v1_hive_proto_rawDescGZIP() []byte {
 	return file_proto_hive_v1_hive_proto_rawDescData
 }
 
-var file_proto_hive_v1_hive_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_proto_hive_v1_hive_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_proto_hive_v1_hive_proto_goTypes = []any{
-	(*ClientFrame)(nil),  // 0: hive.v1.ClientFrame
-	(*ServerFrame)(nil),  // 1: hive.v1.ServerFrame
-	(*Session)(nil),      // 2: hive.v1.Session
-	(*Request)(nil),      // 3: hive.v1.Request
-	(*Result)(nil),       // 4: hive.v1.Result
-	(*LabelChange)(nil),  // 5: hive.v1.LabelChange
-	(*Participant)(nil),  // 6: hive.v1.Participant
-	(*Channel)(nil),      // 7: hive.v1.Channel
-	(*Message)(nil),      // 8: hive.v1.Message
-	(*Notification)(nil), // 9: hive.v1.Notification
-	(*Error)(nil),        // 10: hive.v1.Error
-	nil,                  // 11: hive.v1.Request.LabelsEntry
-	nil,                  // 12: hive.v1.Request.IfLabelsEntry
-	nil,                  // 13: hive.v1.Message.LabelsEntry
+	(*ClientFrame)(nil),   // 0: hive.v1.ClientFrame
+	(*ServerFrame)(nil),   // 1: hive.v1.ServerFrame
+	(*Session)(nil),       // 2: hive.v1.Session
+	(*Request)(nil),       // 3: hive.v1.Request
+	(*Result)(nil),        // 4: hive.v1.Result
+	(*LabelChange)(nil),   // 5: hive.v1.LabelChange
+	(*Participant)(nil),   // 6: hive.v1.Participant
+	(*Channel)(nil),       // 7: hive.v1.Channel
+	(*LabelListener)(nil), // 8: hive.v1.LabelListener
+	(*Message)(nil),       // 9: hive.v1.Message
+	(*Notification)(nil),  // 10: hive.v1.Notification
+	(*Error)(nil),         // 11: hive.v1.Error
+	nil,                   // 12: hive.v1.Request.LabelsEntry
+	nil,                   // 13: hive.v1.Request.IfLabelsEntry
+	nil,                   // 14: hive.v1.Message.LabelsEntry
 }
 var file_proto_hive_v1_hive_proto_depIdxs = []int32{
 	2,  // 0: hive.v1.ClientFrame.session:type_name -> hive.v1.Session
 	3,  // 1: hive.v1.ClientFrame.request:type_name -> hive.v1.Request
 	4,  // 2: hive.v1.ServerFrame.result:type_name -> hive.v1.Result
-	10, // 3: hive.v1.ServerFrame.error:type_name -> hive.v1.Error
-	11, // 4: hive.v1.Request.labels:type_name -> hive.v1.Request.LabelsEntry
-	12, // 5: hive.v1.Request.if_labels:type_name -> hive.v1.Request.IfLabelsEntry
+	11, // 3: hive.v1.ServerFrame.error:type_name -> hive.v1.Error
+	12, // 4: hive.v1.Request.labels:type_name -> hive.v1.Request.LabelsEntry
+	13, // 5: hive.v1.Request.if_labels:type_name -> hive.v1.Request.IfLabelsEntry
 	6,  // 6: hive.v1.Result.me:type_name -> hive.v1.Participant
 	6,  // 7: hive.v1.Result.participants:type_name -> hive.v1.Participant
 	7,  // 8: hive.v1.Result.channels:type_name -> hive.v1.Channel
 	7,  // 9: hive.v1.Result.channel:type_name -> hive.v1.Channel
-	8,  // 10: hive.v1.Result.messages:type_name -> hive.v1.Message
-	8,  // 11: hive.v1.Result.message:type_name -> hive.v1.Message
-	9,  // 12: hive.v1.Result.notifications:type_name -> hive.v1.Notification
+	9,  // 10: hive.v1.Result.messages:type_name -> hive.v1.Message
+	9,  // 11: hive.v1.Result.message:type_name -> hive.v1.Message
+	10, // 12: hive.v1.Result.notifications:type_name -> hive.v1.Notification
 	5,  // 13: hive.v1.Result.label_history:type_name -> hive.v1.LabelChange
-	13, // 14: hive.v1.Message.labels:type_name -> hive.v1.Message.LabelsEntry
-	8,  // 15: hive.v1.Notification.message:type_name -> hive.v1.Message
-	0,  // 16: hive.v1.Hive.Exchange:input_type -> hive.v1.ClientFrame
-	1,  // 17: hive.v1.Hive.Exchange:output_type -> hive.v1.ServerFrame
-	17, // [17:18] is the sub-list for method output_type
-	16, // [16:17] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	8,  // 14: hive.v1.Channel.label_listeners:type_name -> hive.v1.LabelListener
+	14, // 15: hive.v1.Message.labels:type_name -> hive.v1.Message.LabelsEntry
+	9,  // 16: hive.v1.Notification.message:type_name -> hive.v1.Message
+	0,  // 17: hive.v1.Hive.Exchange:input_type -> hive.v1.ClientFrame
+	1,  // 18: hive.v1.Hive.Exchange:output_type -> hive.v1.ServerFrame
+	18, // [18:19] is the sub-list for method output_type
+	17, // [17:18] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_proto_hive_v1_hive_proto_init() }
@@ -1376,7 +1442,7 @@ func file_proto_hive_v1_hive_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_hive_v1_hive_proto_rawDesc), len(file_proto_hive_v1_hive_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

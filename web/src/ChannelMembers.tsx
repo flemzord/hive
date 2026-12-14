@@ -83,6 +83,20 @@ export function ChannelMembers(props: {
                     <span class="activity">{member()?.detail}</span>
                   </Show>
                 </p>
+                <For
+                  each={props.channel.label_listeners?.filter(
+                    (l) => l.participant_id === id,
+                  )}
+                >
+                  {(listener) => (
+                    <div class="label-watch">
+                      <span>Watching labels</span>
+                      <For each={listener.label_filters}>
+                        {(filter) => <code>{filter}</code>}
+                      </For>
+                    </div>
+                  )}
+                </For>
               </div>
               <Show when={props.canManage && id !== props.me}>
                 <Show when={!owner()}>

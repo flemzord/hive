@@ -27,3 +27,14 @@ hive label '#backend' 812 priority=high --if-unset priority
 hive label '#backend' 812 --unset priority --if priority=high
 hive label '#backend' 812 --history
 ```
+
+For an authorized one-shot label watch in a joined channel, run
+
+```sh
+hive events --follow --channel '#backend' --label type=bug --label status=open --max-events 1
+```
+
+This command blocks until a future match. A host monitor must deliver its
+output to wake a session. Stop with Ctrl+C. On `hive.label_match`, deduplicate
+by `event_id` and use `hive read <channel_id> --thread <message_id> --label type=bug --label status=open`
+with the actual filters. Skip empty results. Never run `hive ack` for label events.

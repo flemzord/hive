@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,9 +16,9 @@ import (
 )
 
 // WakeCodex queues a signal for the verified thread and channel IDs.
-type WakeCodex func(ctx context.Context, thread, channel string, notifications []uint64) error
+type WakeCodex func(ctx context.Context, thread, channel, kind string, ids []uint64) error
 
-type listenerKey struct{ thread, channel string }
+type listenerKey struct{ thread, channel, filter string }
 type listener struct {
 	name   string
 	cancel context.CancelFunc
@@ -31,51 +32,78 @@ type codexListeners struct {
 	mu       sync.Mutex
 	active   map[listenerKey]*listener
 	attempts map[string][]time.Time
+	recent   map[string][]uint64 // Recent label transition IDs by Codex thread, across overlapping filters.
+}
+
+type listenInput struct {
+	Channel      string   `json:"channel" jsonschema:"Channel ID or name"`
+	LabelFilters []string `json:"label_filters,omitempty" jsonschema:"1 to 16 key or key=value filters. Values for one key are alternatives. All keys must match."`
 }
 
 type listenResult struct {
-	Channel   string `json:"channel"`
-	Listening bool   `json:"listening"`
+	LabelFilters []string `json:"label_filters,omitempty"`
+	Channel      string   `json:"channel"`
+	Listening    bool     `json:"listening"`
 }
 
 func registerCodex(ctx context.Context, s *sdk.Server, call callFunc, wake WakeCodex) {
 	l := &codexListeners{ctx: ctx, call: call, wake: wake, active: make(map[listenerKey]*listener), attempts: make(map[string][]time.Time)}
 	for name, description := range map[string]string{
-		"hive_listen":   "Start listening for future mentions in a joined channel. Only on explicit user request. Can start paid Codex turns. Does not change preferences.",
-		"hive_unlisten": "Stop future Codex wakes for this channel in this thread. Already queued turns are not canceled.",
+		"hive_listen":   "Listen for future mentions in a joined channel, or supply label_filters to wake when a conversation starts matching. Each subscription is independent. Only on explicit user request. Can start paid Codex turns. Does not change preferences.",
+		"hive_unlisten": "Stop all future Codex wakes for this channel in this thread, or specify label_filters to stop only that filter. Already queued turns are not canceled.",
 	} {
-		sdk.AddTool(s, &sdk.Tool{Name: name, Description: description}, func(ctx context.Context, req *sdk.CallToolRequest, in channelInput) (*sdk.CallToolResult, listenResult, error) {
+		sdk.AddTool(s, &sdk.Tool{Name: name, Description: description}, func(ctx context.Context, req *sdk.CallToolRequest, in listenInput) (*sdk.CallToolResult, listenResult, error) {
 			id := codexThreadID(req)
 			ch := strings.TrimSpace(in.Channel)
 			if id == "" || ch == "" {
 				return nil, listenResult{}, errors.New("expected a Codex thread and a channel")
 			}
-			if name == "hive_unlisten" {
-				return nil, l.stop(id, ch), nil
+			if in.LabelFilters != nil {
+				if len(in.LabelFilters) == 0 || len(in.LabelFilters) > 16 {
+					return nil, listenResult{}, errors.New("expected 1 to 16 label filters")
+				}
+				for _, f := range in.LabelFilters {
+					if f == "" || strings.ContainsRune(f, 0) {
+						return nil, listenResult{}, errors.New("invalid label filter")
+					}
+				}
+				slices.Sort(in.LabelFilters)
+				in.LabelFilters = slices.Compact(in.LabelFilters)
 			}
-			result, err := l.start(context.WithValue(ctx, threadKey{}, id), ch)
+			if name == "hive_unlisten" {
+				return nil, l.stop(id, ch, in.LabelFilters), nil
+			}
+			result, err := l.start(context.WithValue(ctx, threadKey{}, id), ch, in.LabelFilters)
 			return nil, result, err
 		})
 	}
 }
 
-func (l *codexListeners) stop(thread, channel string) listenResult {
+func (l *codexListeners) stop(thread, channel string, filters []string) listenResult {
 	l.control.Lock()
 	defer l.control.Unlock()
+	result := listenResult{Channel: channel, LabelFilters: filters}
+	filter := strings.Join(filters, "\x00")
+	var stopping []*listener
 	l.mu.Lock()
 	for key, w := range l.active {
-		if key.thread == thread && (key.channel == channel || strings.EqualFold(w.name, strings.TrimPrefix(channel, "#"))) {
+		if key.thread != thread || (filter != "" && key.filter != filter) {
+			continue
+		}
+		if key.channel == channel || strings.EqualFold(w.name, strings.TrimPrefix(channel, "#")) {
+			result.Channel = key.channel
 			w.cancel()
-			l.mu.Unlock()
-			<-w.done
-			return listenResult{Channel: key.channel}
+			stopping = append(stopping, w)
 		}
 	}
 	l.mu.Unlock()
-	return listenResult{Channel: channel}
+	for _, w := range stopping {
+		<-w.done
+	}
+	return result
 }
 
-func (l *codexListeners) start(ctx context.Context, channel string) (listenResult, error) {
+func (l *codexListeners) start(ctx context.Context, channel string, filters []string) (listenResult, error) {
 	l.control.Lock()
 	defer l.control.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -87,17 +115,23 @@ func (l *codexListeners) start(ctx context.Context, channel string) (listenResul
 	if err != nil {
 		return listenResult{}, err
 	}
-	if res.Channel == nil || res.Channel.ID == "" || res.Channel.Archived || res.Channel.Level == "none" {
-		return listenResult{}, errors.New("expected an active channel with mentions enabled")
+	if res.Channel == nil || res.Channel.ID == "" || res.Channel.Archived {
+		return listenResult{}, errors.New("expected an active channel")
 	}
-	key := listenerKey{CodexThread(ctx), res.Channel.ID}
+	key := listenerKey{CodexThread(ctx), res.Channel.ID, strings.Join(filters, "\x00")}
 	req := api.Request{Op: "events", Channel: key.channel, EventKind: "mention"}
+	if len(filters) > 0 {
+		req.EventKind = "label_match"
+		req.LabelFilters = filters
+	} else if res.Channel.Level == "none" {
+		return listenResult{}, errors.New("expected a channel with mentions enabled")
+	}
 	initial, err := l.call(ctx, req)
 	if err != nil {
 		return listenResult{}, err
 	}
 	if initial.Cursor == "" || initial.Me == nil || initial.Me.ID == "" {
-		return listenResult{}, errors.New("update hived to enable mention streaming")
+		return listenResult{}, errors.New("update hived to enable event streaming")
 	}
 	req.After = initial.Cursor
 	req.TimeoutMS = 60000
@@ -106,7 +140,7 @@ func (l *codexListeners) start(ctx context.Context, channel string) (listenResul
 	if err := ctx.Err(); err != nil {
 		return listenResult{}, err
 	}
-	result := listenResult{Channel: key.channel, Listening: true}
+	result := listenResult{Channel: key.channel, Listening: true, LabelFilters: filters}
 	if l.active[key] != nil {
 		return result, nil
 	}
@@ -139,7 +173,7 @@ func (l *codexListeners) delay(thread string, now time.Time) (time.Duration, err
 	}
 	l.attempts[thread] = history
 	if len(history) >= 10 {
-		return 0, errors.New("Codex wake limit reached (10 per hour), check hive_inbox and listen again later")
+		return 0, errors.New("Codex wake limit reached (10 per hour), review pending work and listen again later")
 	}
 	if len(history) > 0 {
 		return max(0, 15*time.Second-now.Sub(history[len(history)-1])), nil
@@ -165,7 +199,7 @@ func (l *codexListeners) follow(ctx context.Context, key listenerKey, req api.Re
 		}
 		backoff = time.Second
 		if res.Cursor == "" || res.Truncated {
-			return errors.New("lost event cursor, check hive_inbox")
+			return errors.New("lost event cursor, review pending work manually")
 		}
 		if len(res.Notifications) == 0 {
 			if !res.TimedOut && res.Cursor == req.After {
@@ -178,20 +212,26 @@ func (l *codexListeners) follow(ctx context.Context, key listenerKey, req api.Re
 			return errors.New("non-advancing event cursor")
 		}
 		ids := make([]uint64, 0, len(res.Notifications))
+		var events []uint64
 		for _, n := range res.Notifications {
 			id, err := strconv.ParseUint(n.ID, 10, 63)
-			if err != nil || id == 0 || n.Kind != "mention" || n.Message.ChannelID != key.channel {
-				return errors.New("unexpected mention scope")
+			if err != nil || id == 0 || n.Kind != req.EventKind || n.Message.ChannelID != key.channel {
+				return errors.New("unexpected event scope")
+			}
+			if req.EventKind == "label_match" {
+				events = append(events, id)
+				id, err = strconv.ParseUint(n.Message.ID, 10, 63)
+				if err != nil || id == 0 || n.Message.Thread != "" {
+					return errors.New("expected a label event on a conversation root")
+				}
 			}
 			ids = append(ids, id)
 		}
-		l.mu.Lock()
-		now := time.Now()
-		wait, err := l.delay(key.thread, now)
-		if err == nil && wait == 0 {
-			l.attempts[key.thread] = append(l.attempts[key.thread], now)
+		ids, wait, err := l.reserve(key.thread, events, ids)
+		if len(ids) == 0 {
+			req.After = res.Cursor
+			continue
 		}
-		l.mu.Unlock()
 		if err != nil {
 			return err
 		}
@@ -208,10 +248,47 @@ func (l *codexListeners) follow(ctx context.Context, key listenerKey, req api.Re
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := l.wake(ctx, key.thread, key.channel, ids); err != nil {
+		if err := l.wake(ctx, key.thread, key.channel, req.EventKind, ids); err != nil {
 			return err
 		}
 		req.After = res.Cursor
 	}
 	return ctx.Err()
+}
+
+// Reserve the thread budget before dispatch. Multiple active filters can match
+// the same transition. Keep one page of recent event IDs to suppress overlaps.
+func (l *codexListeners) reserve(thread string, events, ids []uint64) ([]uint64, time.Duration, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(events) > 0 {
+		fresh := events[:0]
+		roots := ids[:0]
+		for i, event := range events {
+			if slices.Contains(l.recent[thread], event) || slices.Contains(fresh, event) {
+				continue
+			}
+			fresh = append(fresh, event)
+			if !slices.Contains(roots, ids[i]) {
+				roots = append(roots, ids[i])
+			}
+		}
+		events, ids = fresh, roots
+		if len(ids) == 0 {
+			return nil, 0, nil
+		}
+	}
+	now := time.Now()
+	wait, err := l.delay(thread, now)
+	if err == nil && wait == 0 {
+		l.attempts[thread] = append(l.attempts[thread], now)
+		if len(events) > 0 {
+			if l.recent == nil {
+				l.recent = make(map[string][]uint64)
+			}
+			recent := append(l.recent[thread], events...)
+			l.recent[thread] = recent[max(0, len(recent)-500):]
+		}
+	}
+	return ids, wait, err
 }

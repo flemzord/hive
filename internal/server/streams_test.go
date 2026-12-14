@@ -249,3 +249,42 @@ func TestMentionAvailability(t *testing.T) {
 	stopFirst()
 	check()
 }
+
+func TestLabelWaitAvailabilityAndDelivery(t *testing.T) {
+	srv := start(t)
+	a := agent(t, srv.URL, "bruno", "listener")
+	me := do(t, a, api.Request{Op: "state"}).Me
+	ch := browser(t, srv.URL, api.Request{Op: "create", Name: "backend"}).Channel.ID
+	do(t, a, api.Request{Op: "join", Channel: ch})
+	q := api.Request{Op: "events", EventKind: "label_match", Channel: ch, LabelFilters: []string{"type=bug", "area=api"}}
+	q.After = do(t, a, q).Cursor
+	q.TimeoutMS = 5000
+	done := make(chan api.Result, 1)
+	go func() { res, _ := a.Do(t.Context(), q); done <- res }()
+	check := func(active bool) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			c := browser(t, srv.URL, api.Request{Op: "read", Channel: ch}).Channel
+			if len(c.Listening) != 0 {
+				t.Fatal("label listener advertised as a mention listener")
+			}
+			if !active && len(c.LabelListeners) == 0 {
+				return
+			}
+			if active && len(c.LabelListeners) == 1 && c.LabelListeners[0].ParticipantID == me.ID && slices.Equal(c.LabelListeners[0].LabelFilters, []string{"area=api", "type=bug"}) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("expected active=%t, got %+v", active, c)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	check(true)
+	msg := browser(t, srv.URL, api.Request{Op: "send", Channel: ch, Text: "bug", Labels: map[string]string{"type": "bug", "area": "api"}}).Message
+	if r := <-done; len(r.Notifications) != 1 || r.Notifications[0].Message.ID != msg.ID {
+		t.Fatal(r)
+	}
+	check(false)
+}

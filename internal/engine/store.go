@@ -40,7 +40,7 @@ type Engine struct {
 	// membership revocation and fanout can never see a partially updated roster.
 	mu        gate
 	live      map[string]int
-	listeners map[mentionScope]int
+	listeners map[streamScope]int
 	next      time.Time
 }
 
@@ -142,7 +142,7 @@ func Open(path string, opts Options) (*Engine, error) {
 		return nil, err
 	}
 	ok = true
-	return &Engine{db: db, opts: opts, mu: make(gate, 1), live: map[string]int{}, listeners: make(map[mentionScope]int)}, nil
+	return &Engine{db: db, opts: opts, mu: make(gate, 1), live: map[string]int{}, listeners: make(map[streamScope]int)}, nil
 }
 
 func (e *Engine) Close() error { e.mu.Lock(); defer e.mu.Unlock(); return e.db.Close() }
@@ -227,12 +227,13 @@ func (e *Engine) Connect(ctx context.Context, id api.Identity) (func(), error) {
 
 // An empty channel covers all eligible memberships. Stream counts are
 // independent of interactive presence, last_seen and @here delivery.
-type mentionScope struct{ participant, channel string }
+type streamScope struct{ participant, channel, filters string }
 
-// TrackMentionStream registers a validated event wait until its caller returns.
+// TrackStream registers a validated mention or label wait until its caller returns.
 // Multiple transports may be waiting on the same agent and channel.
-func (e *Engine) TrackMentionStream(participant, channel string) func() {
-	key := mentionScope{participant, channel}
+func (e *Engine) TrackStream(participant, channel string, filters []string) func() {
+	// Control characters cannot occur in validated label filters.
+	key := streamScope{participant, channel, strings.Join(canonicalFilters(filters), "\x00")}
 	e.mu.Lock()
 	e.listeners[key]++
 	e.mu.Unlock()

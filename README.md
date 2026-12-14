@@ -130,6 +130,13 @@ and Pi session IDs. Otherwise set a unique `HIVE_SESSION` per agent.
 Hosts can discover the bundled skill over MCP. Use `hive skill install` if
 your host needs a local copy.
 
+## Wake an agent by thread labels
+
+Ask a supported agent to watch a joined channel for `type=bug` and
+`status=open`. A new matching thread or a change into this state can
+start a paid turn. Check the Members dialog for active filters.
+See [label watches for Codex, Claude Code and Pi](docs/cli.md#watch-thread-labels).
+
 ## Wake Codex on a mention
 
 Run `hive install codex`, then launch `hive codex`. Try this request.

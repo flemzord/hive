@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -125,8 +126,10 @@ func (w *webhooks) lookup(ctx context.Context, p *webhookParams) (string, api.Re
 	if r.Me == nil || r.Me.ID == "" {
 		return "", q, r, &jsonrpc.Error{Code: -32024, Message: "Hive webhook requires an authenticated participant"}
 	}
-	// channelId is the only supported argument and is canonicalized by request.
-	key, _ := json.Marshal([]string{r.Me.ID, w.url, p.Name, q.Channel})
+	// Equivalent filter orderings refresh the same subscription.
+	filters := slices.Clone(q.LabelFilters)
+	slices.Sort(filters)
+	key, _ := json.Marshal(append([]string{r.Me.ID, w.url, p.Name, q.Channel}, slices.Compact(filters)...))
 	sum := sha256.Sum256(key)
 	return fmt.Sprintf("sub_%x", sum[:16]), q, r, nil
 }
@@ -227,7 +230,7 @@ func (w *webhooks) run(ctx context.Context, h *webhook, name string, q api.Reque
 				retry := replayRequest(q, started)
 				retry.TimeoutMS = 0
 				next, err := w.call(ctx, retry)
-				return err == nil && len(next.Notifications) > 0 && next.Notifications[0].ID == event.EventID
+				return err == nil && len(next.Notifications) > 0 && next.Notifications[0].ID == r.Notifications[0].ID
 			})
 		}
 		w.mu.Lock()

@@ -85,18 +85,24 @@ type Participant struct {
 	LastSeen string `json:"last_seen"`
 }
 
+type LabelListener struct {
+	ParticipantID string   `json:"participant_id"`
+	LabelFilters  []string `json:"label_filters"`
+}
+
 type Channel struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Kind          string   `json:"kind"`
-	Members       []string `json:"members,omitempty"`
-	Listening     []string `json:"listening,omitempty"`
-	Admins        []string `json:"admins,omitempty"`
-	Archived      bool     `json:"archived,omitempty"`
-	Level         string   `json:"level,omitempty"`
-	RetentionDays *int     `json:"retention_days,omitempty"`
-	ReadUntil     string   `json:"read_until,omitempty"`
-	Unread        int      `json:"unread"`
+	LabelListeners []LabelListener `json:"label_listeners,omitempty"`
+	ID             string          `json:"id"`
+	Name           string          `json:"name"`
+	Kind           string          `json:"kind"`
+	Members        []string        `json:"members,omitempty"`
+	Listening      []string        `json:"listening,omitempty"`
+	Admins         []string        `json:"admins,omitempty"`
+	Archived       bool            `json:"archived,omitempty"`
+	Level          string          `json:"level,omitempty"`
+	RetentionDays  *int            `json:"retention_days,omitempty"`
+	ReadUntil      string          `json:"read_until,omitempty"`
+	Unread         int             `json:"unread"`
 }
 
 type Message struct {

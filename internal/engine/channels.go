@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/flemzord/hive/internal/api"
@@ -82,12 +83,27 @@ func (c *command) admin(ch conversation) bool {
 func (c *command) view(ch conversation) (api.Channel, error) {
 	v := ch.v
 	if !v.Archived && len(c.listeners) > 0 {
+		for key := range c.listeners {
+			if key.channel != v.ID || key.filters == "" {
+				continue
+			}
+			m := ch.roster[key.participant]
+			if m.owner != "" && !m.archived && ch.member(m.person) {
+				v.LabelListeners = append(v.LabelListeners, api.LabelListener{ParticipantID: key.participant, LabelFilters: strings.Split(key.filters, "\x00")})
+			}
+		}
+		slices.SortFunc(v.LabelListeners, func(a, b api.LabelListener) int {
+			if a.ParticipantID != b.ParticipantID {
+				return strings.Compare(a.ParticipantID, b.ParticipantID)
+			}
+			return slices.Compare(a.LabelFilters, b.LabelFilters)
+		})
 		for _, id := range v.Members {
 			m := ch.roster[id]
 			if m.owner == "" || m.archived || m.level == "none" || !ch.member(m.person) {
 				continue
 			}
-			if c.listeners[mentionScope{id, v.ID}] > 0 || c.listeners[mentionScope{id, ""}] > 0 {
+			if c.listeners[streamScope{id, v.ID, ""}] > 0 || c.listeners[streamScope{id, "", ""}] > 0 {
 				v.Listening = append(v.Listening, id)
 			}
 		}

@@ -91,10 +91,10 @@ func (s *Server) wait(ctx context.Context, id api.Identity, q api.Request, start
 		if err != nil || len(res.Notifications) > 0 || (q.Op == "events" && res.Cursor != q.After) {
 			return res, err
 		}
-		// Only advertise a validated, pending mention stream. Baselines,
+		// Only advertise a validated, pending mention or label stream. Baselines,
 		// one-shot inbox waits and other event types do not qualify.
-		if timeout.Me == nil && q.Op == "events" && q.EventKind == "mention" && id.Session.ID != "" && res.Me != nil {
-			release := s.db.TrackMentionStream(res.Me.ID, q.Channel)
+		if timeout.Me == nil && q.Op == "events" && (q.EventKind == "mention" || q.EventKind == "label_match") && id.Session.ID != "" && res.Me != nil {
+			release := s.db.TrackStream(res.Me.ID, q.Channel, q.LabelFilters)
 			s.refreshAvailability()
 			defer func() { release(); s.refreshAvailability() }()
 		}

@@ -17,15 +17,18 @@ func TestStreamTransport(t *testing.T) {
 	defer cancel()
 	st, ct := sdk.NewInMemoryTransports()
 	done := make(chan error, 1)
-	stopped := make(chan string, 2)
+	stopped := make(chan string, 3)
 	call := func(ctx context.Context, q api.Request) (api.Result, error) {
 		if q.Op != "events" || q.Limit != 1 || q.Channel != "c:1" {
 			t.Errorf("unexpected query %+v", q)
 		}
+		if q.EventKind == "label_match" && (len(q.LabelFilters) != 1 || q.LabelFilters[0] != "type=bug") {
+			t.Errorf("lost label filter: %+v", q)
+		}
 		r := api.Result{Me: &api.Participant{ID: "agent"}, Cursor: "current"}
 		if q.After == "old" {
 			r.Truncated = true
-			r.Notifications = []api.Notification{{ID: "11", Message: api.Message{ID: "12", ChannelID: "c:1", Text: "private text"}}}
+			r.Notifications = []api.Notification{{ID: "11", Kind: q.EventKind, Message: api.Message{ID: "12", ChannelID: "c:1", Text: "private text"}}}
 		} else if q.After != "" {
 			if q.After != "current" || q.TimeoutMS != 60000 || q.MaxAgeMS != nil {
 				t.Errorf("unexpected wait %+v", q)
@@ -79,6 +82,9 @@ func TestStreamTransport(t *testing.T) {
 	expect("notifications/events/event", `"cursor":"current"`, `"eventId":"11"`)
 	send(float64(2), "events/stream", map[string]any{"name": "hive.thread_reply", "arguments": map[string]string{"channelId": "c:1"}, "heartbeatMs": 1000})
 	expect("notifications/events/active", `"io.modelcontextprotocol/subscriptionId":2`)
+	send("labels", "events/stream", map[string]any{"name": "hive.label_match", "arguments": map[string]any{"channelId": "c:1", "labelFilters": []string{"type=bug"}}, "cursor": "old"})
+	expect("notifications/events/active", `"cursor":"old"`, `"io.modelcontextprotocol/subscriptionId":"labels"`)
+	expect("notifications/events/event", `"eventId":"label_match:11"`, `"cursor":"current"`, `"data":{"channelId":"c:1","messageId":"12"}`)
 	send("list", "events/list", map[string]any{})
 	expect(`"delivery":["push","poll"]`, "channelId")
 	send(nil, "notifications/cancelled", map[string]any{"requestId": "a"})
