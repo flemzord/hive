@@ -133,8 +133,14 @@ func (s *setup) execute(a *app, args []string) error {
 			s.claudePlugin()
 		case "codex":
 			s.mcpServer()
+			if s.mode == "doctor" {
+				if err := s.codexCapabilities(); err != nil {
+					s.report("Notifications", "warning", err.Error())
+					continue
+				}
+			}
 			if s.mode != "uninstall" {
-				s.report("Notifications", "skipped", "local MCP servers cannot start Codex turns")
+				s.report("Notifications", "optional", "start hive codex and ask to listen for mentions (can start paid turns)")
 			}
 		case "pi":
 			s.pi()

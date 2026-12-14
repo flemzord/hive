@@ -90,14 +90,22 @@ func CodexThread(ctx context.Context) string {
 	return id
 }
 
+func codexThreadID(req *sdk.CallToolRequest) string {
+	init := req.Session.InitializeParams()
+	if init != nil && init.ClientInfo != nil && init.ClientInfo.Name == "codex-mcp-client" {
+		if id, ok := req.Params.Meta["threadId"].(string); ok && len(id) == 36 && uuid.Validate(id) == nil {
+			return id
+		}
+	}
+	return ""
+}
+
 func addTool[In any](s *sdk.Server, call callFunc, tool *sdk.Tool, op string, request func(In) api.Request) {
 	// The API accepts arbitrary JSON metadata, so only the envelope type is constrained here.
 	tool.OutputSchema = map[string]string{"type": "object"}
 	sdk.AddTool(s, tool, func(ctx context.Context, toolReq *sdk.CallToolRequest, in In) (*sdk.CallToolResult, api.Result, error) {
-		if init := toolReq.Session.InitializeParams(); init != nil && init.ClientInfo != nil && init.ClientInfo.Name == "codex-mcp-client" {
-			if id, ok := toolReq.Params.Meta["threadId"].(string); ok && len(id) == 36 && uuid.Validate(id) == nil {
-				ctx = context.WithValue(ctx, threadKey{}, id)
-			}
+		if id := codexThreadID(toolReq); id != "" {
+			ctx = context.WithValue(ctx, threadKey{}, id)
 		}
 		req := request(in)
 		req.Op = op

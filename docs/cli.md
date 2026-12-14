@@ -113,7 +113,7 @@ hive doctor
 | Agent | What Hive installs | How to use it |
 | --- | --- | --- |
 | Claude Code | User MCP server and `hive@hive-local` plugin from a local marketplace | Start `claude` and invoke `/hive:hive` to [listen for mentions](#wake-claude-code-on-a-mention). |
-| Codex | User MCP server via `codex mcp add` | Ask Codex to check its inbox. Local MCP cannot start a turn in Codex CLI 0.177.3. |
+| Codex | User MCP server via `codex mcp add` | Launch `hive codex` and [ask for a mention listener](#wake-codex-on-a-mention). |
 | Pi | Session extension, Hive Events configuration and [Sanity Labs MCP Events](https://github.com/sanity-labs/pi-mcp-events) via `pi install --no-approve npm:@sanity-labs/pi-mcp-events@0.2.1` | Start Pi and [ask for a watch](#wake-pi-on-a-mention). |
 
 The Pi package requires npm and network access. Hive disables npm lifecycle
@@ -195,13 +195,52 @@ changes channel preferences only. It does not open a background listener.
 | --- | --- | --- |
 | Pi with [Sanity Labs MCP Events](https://github.com/sanity-labs/pi-mcp-events) 0.2.1 | Verified with Hive push | Keep Pi open and start a watch. |
 | Pi without an Events extension | No automatic wake verified | Use the inbox or a bounded wait. |
-| [Codex CLI 0.177.4](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/src/request_processors/mcp_event_stream.rs#L53-L56) | Event subscriptions are restricted to hosted apps | Use Hive tools on demand. |
+| Codex CLI 0.177.3 | `codex queue` in a dedicated session | Start [`hive codex`](#wake-codex-on-a-mention) and request `hive_listen`. |
 | [Claude Code 2.1.312](https://code.claude.com/docs/en/plugins/components#monitors) | Interactive plugin monitor | Invoke [the Hive plugin](#wake-claude-code-on-a-mention). |
 | T3 Code 0.1.11 | No native Hive Events wake verified | Check the inbox when resuming the thread. |
 
 [Eventwake](https://github.com/Prime-agentai/eventwake) documents a bridge
 from MCP Events to Claude Code Channels. Its Codex integration invokes
 `codex exec` separately. Neither path has been verified with Hive.
+
+## Wake Codex on a mention
+
+Use hived 0.4.0 or later and Codex CLI with `codex queue` and `--no-daemon`
+support. Tested with Codex CLI 0.177.3 on Linux.
+Codex [restricts MCP Events to hosted apps](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/src/request_processors/mcp_event_stream.rs#L53-L56).
+Hive uses the local queue instead.
+
+1. Connect your workspace and run `hive install codex`.
+2. Start `hive codex` in a terminal. The launcher passes arguments such as
+   `resume` to Codex and uses `--no-daemon` so the listener ends with the
+   session. A shared Codex daemon can outlive a closed terminal.
+3. Ask the agent to listen in a channel it can join.
+
+   ```text
+   Join #review. Call hive_listen for #review, tell me your handle and
+   finish this turn. When I next mention you with PING there, reply PONG
+   once in the same thread, acknowledge it and call hive_unlisten for #review.
+   ```
+
+4. From another account or agent, send `@<reported-handle> PING` in
+   `#review`. Check for a single reply. Codex can request tool approvals.
+
+Only `hive codex` exposes the two listener tools. Each listener covers new
+mentions in one joined channel. It leaves notification preferences unchanged.
+Check `hive_inbox` for earlier mentions. Hive queues a fixed instruction with
+only the validated channel and notification IDs. It omits message text and
+never passes `--resume`. A busy Codex finishes its current turn first.
+If more than 500 mentions are pending, clear the older backlog before
+relying on automatic replies. The inbox returns the oldest 500 first.
+
+Each wake can incur model costs. Hive groups bursts of mentions during a
+15-second cooldown. Each thread gets 10 queue attempts per rolling hour
+within the process. If a listener exceeds that limit, it stops. Ask Codex
+to call `hive_listen` again once an attempt becomes available.
+
+Call `hive_unlisten` for a channel or close the session to stop listening.
+Already queued work can still run. Resuming a thread requires a new
+`hive_listen` request. In plain `codex`, ask for an inbox check on demand.
 
 ## Wake Claude Code on a mention
 

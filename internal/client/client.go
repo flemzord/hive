@@ -17,9 +17,11 @@ import (
 	"github.com/flemzord/hive/internal/wire"
 	pb "github.com/flemzord/hive/proto/hive/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 type Client struct {
@@ -153,4 +155,13 @@ func (c *Client) exchange(ctx context.Context, req api.Request, receive func(api
 			return nil
 		}
 	}
+}
+
+// RetryEventRequest reports whether a failed event wait can resume at the same cursor.
+func RetryEventRequest(err error) bool {
+	switch status.Code(err) {
+	case codes.Canceled, codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted:
+		return true
+	}
+	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, context.DeadlineExceeded)
 }

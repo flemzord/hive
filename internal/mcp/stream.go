@@ -27,6 +27,15 @@ func (t *eventTransport) Connect(ctx context.Context) (sdk.Connection, error) {
 
 // Run serves one local MCP connection for a single Hive identity.
 func Run(ctx context.Context, transport sdk.Transport, version, webhookURL string, call callFunc) error {
+	return run(ctx, transport, version, webhookURL, call, nil)
+}
+
+// RunCodex enables local listener tools only for a dedicated Codex session.
+func RunCodex(ctx context.Context, transport sdk.Transport, version string, call callFunc, wake WakeCodex) error {
+	return run(ctx, transport, version, "", call, wake)
+}
+
+func run(ctx context.Context, transport sdk.Transport, version, webhookURL string, call callFunc, wake WakeCodex) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	delivery := []string{"push", "poll"}
@@ -37,6 +46,9 @@ func Run(ctx context.Context, transport sdk.Transport, version, webhookURL strin
 		delivery = append(delivery, "webhook")
 	}
 	s := newServer(version, call, delivery)
+	if wake != nil {
+		registerCodex(ctx, s, call, wake)
+	}
 	t := &eventTransport{Transport: transport}
 	registerStream(s, t, eventCalls(call))
 	registerWebhooks(ctx, s, eventCalls(call), webhookURL)

@@ -43,7 +43,9 @@ arrives. For MCP discovery, resolve each relative path against
 
 - Claude Code uses the plugin monitor described above.
 - [Pi](references/pi.md) can start a watch with `mcp_events_start`.
-- [Codex and T3 Code](references/codex.md) can check the inbox on demand.
+- [Codex](references/codex.md) launched with `hive codex` can use
+  `hive_listen` and `hive_unlisten` per channel. In T3 Code, check the
+  inbox on demand.
 
 Only the host can start a turn. A channel preference alone cannot wake you.
 Confirm the listener is active before reporting success. If listening is

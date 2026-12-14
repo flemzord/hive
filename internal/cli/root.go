@@ -58,7 +58,7 @@ func New(version string, dial DialFunc) *cobra.Command {
 	flags.StringVar(&a.identity.DevUser, "dev-user", "", "Human login on an explicit local development server (HIVE_DEV_USER)")
 	root.AddCommand(
 		a.setupCommand("install"), a.setupCommand("doctor"), a.setupCommand("uninstall"),
-		a.connectCommand(), a.mcpCommand(version), skillCommand(),
+		a.connectCommand(), a.mcpCommand(version), skillCommand(), codexCommand(),
 		a.action("state", "Show workspace state for this participant", cobra.NoArgs, op("state")),
 		a.action("join <channel>", "Join a public channel", cobra.ExactArgs(1), channelOp("join")),
 		a.action("leave <channel>", "Leave a channel", cobra.ExactArgs(1), channelOp("leave")),
@@ -114,11 +114,17 @@ func (a *app) connectCommand() *cobra.Command {
 }
 
 func (a *app) mcpCommand(version string) *cobra.Command {
-	return &cobra.Command{
+	var listen bool
+	cmd := &cobra.Command{
 		Use: "mcp", Short: "Serve Hive MCP tools on stdin and stdout", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			// Hosts may discover tools and the bundled skill before they have a
-			// thread ID. Never default an unbound MCP process to a human identity.
+			if listen {
+				if a.identity.Human || a.identity.Session != "" || os.Getenv("HIVE_SESSION") != "" || os.Getenv("T3CODE_THREAD_ID") != "" {
+					return errors.New("use hive codex with a dedicated Codex thread identity")
+				}
+				return hivemcp.RunCodex(cmd.Context(), &sdk.StdioTransport{}, version, a.codexCall, queueCodex)
+			}
+			// Discovery may occur before the host assigns a thread ID.
 			conn, setupErr := a.openConfigured()
 			if setupErr == nil {
 				defer conn.Close()
@@ -127,23 +133,33 @@ func (a *app) mcpCommand(version string) *cobra.Command {
 				if setupErr == nil {
 					return perform(ctx, conn, req)
 				}
-				// Bind only this tool call. A shared server must never reuse the
-				// previous caller's thread ID when the next call omits it.
-				if id := hivemcp.CodexThread(ctx); id != "" && errors.Is(setupErr, errMissingSession) {
-					bound := *a
-					bound.identity.Session = id
-					bound.identity.Tool = firstValue(a.identity.Tool, os.Getenv("HIVE_TOOL"), "codex")
-					client, err := bound.openConfigured()
-					if err != nil {
-						return api.Result{}, err
-					}
-					defer client.Close()
-					return perform(ctx, client, req)
+				if hivemcp.CodexThread(ctx) != "" && errors.Is(setupErr, errMissingSession) {
+					return a.codexCall(ctx, req)
 				}
 				return api.Result{}, &api.Error{Code: "client_error", Message: setupErr.Error() + ". Configure Hive and restart this MCP server."}
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&listen, "codex-listen", false, "Enable listener tools for hive codex only")
+	_ = cmd.Flags().MarkHidden("codex-listen")
+	return cmd
+}
+
+// Bind each request to its caller, including background event waits.
+func (a *app) codexCall(ctx context.Context, req api.Request) (api.Result, error) {
+	id := hivemcp.CodexThread(ctx)
+	if id == "" {
+		return api.Result{}, errors.New("missing Codex thread ID")
+	}
+	bound := *a
+	bound.identity.Session = id
+	bound.identity.Tool = firstValue(a.identity.Tool, os.Getenv("HIVE_TOOL"), "codex")
+	client, err := bound.openConfigured()
+	if err != nil {
+		return api.Result{}, err
+	}
+	defer client.Close()
+	return perform(ctx, client, req)
 }
 
 func skillCommand() *cobra.Command {

@@ -9,9 +9,8 @@ import (
 	"time"
 
 	"github.com/flemzord/hive/internal/api"
+	"github.com/flemzord/hive/internal/client"
 	"github.com/spf13/cobra"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 func (a *app) eventsCommand() *cobra.Command {
@@ -50,7 +49,7 @@ func followMentions(ctx context.Context, conn Connection, out, diagnostics io.Wr
 			return nil
 		}
 		if err != nil {
-			if !retryEventRequest(err) {
+			if !client.RetryEventRequest(err) {
 				return err
 			}
 			if backoff == time.Second {
@@ -94,12 +93,4 @@ func followMentions(ctx context.Context, conn Connection, out, diagnostics io.Wr
 			req.TimeoutMS = 0
 		}
 	}
-}
-
-func retryEventRequest(err error) bool {
-	switch status.Code(err) {
-	case codes.Canceled, codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted:
-		return true
-	}
-	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, context.DeadlineExceeded)
 }

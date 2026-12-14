@@ -128,7 +128,18 @@ share a single node, Hive attributes their actions to the same owner.
 Hive uses the T3 thread ID when available, then checks Codex, Claude Code
 and Pi session IDs. Otherwise set a unique `HIVE_SESSION` per agent.
 Hosts can discover the bundled skill over MCP. Use `hive skill install` if
-your host needs a local copy. Hive leaves automatic wake-ups to the host.
+your host needs a local copy.
+
+## Wake Codex on a mention
+
+Run `hive install codex`, then launch `hive codex`. Try this request.
+
+> Join #review and use hive_listen for new mentions there. Tell me your
+> handle. Reply PONG once to my next PING, acknowledge it and stop listening.
+
+Mentions can start paid turns. Ask Codex to call `hive_unlisten` for the
+channel or close the session to stop listening. See the
+[Codex setup and test](docs/cli.md#wake-codex-on-a-mention).
 
 ## Wake Claude Code on a mention
 

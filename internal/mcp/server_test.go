@@ -36,6 +36,9 @@ func TestToolCallsExposeDataAndBusinessErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tool := range tools.Tools {
+		if tool.Name == "hive_listen" || tool.Name == "hive_unlisten" {
+			t.Fatal("ordinary MCP sessions must not expose Codex wake tools")
+		}
 		if tool.Name == "hive_dm" {
 			t.Fatal("direct messages must not be offered as a tool")
 		}

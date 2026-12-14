@@ -31,6 +31,8 @@ func setupHome(t *testing.T) string {
 	fake := `#!/bin/sh
 set -eu
 if test "$1" = --version; then echo codex-test; exit; fi
+if test "$1" = --help; then echo "--no-daemon"; exit; fi
+if test "$1" = queue && test "$2" = --help; then echo "--thread --message"; exit; fi
 test "$1" = mcp
 test "$3" = hive
 echo "$2" >> "$HOME/calls"
@@ -70,7 +72,9 @@ func TestSetupLifecycle(t *testing.T) {
 			t.Fatalf("dry run wrote %s", name)
 		}
 	}
-	run("install", "codex")
+	if out := run("install", "codex"); !strings.Contains(out, "start hive codex") {
+		t.Fatal(out)
+	}
 	if out := run("install", "codex"); strings.Contains(out, "changed") {
 		t.Fatal(out)
 	}
@@ -145,7 +149,7 @@ func TestDoctorChecksAccessWithoutCreatingAgent(t *testing.T) {
 			return api.Result{Me: &api.Participant{ID: "owner"}, Cursor: "cursor"}, nil
 		}}, nil
 	}
-	if out, err := execute(t, dial, "doctor", "codex"); err != nil || !strings.Contains(out, "mention cursor available") {
+	if out, err := execute(t, dial, "doctor", "codex"); err != nil || !strings.Contains(out, "mention cursor available") || !strings.Contains(out, "start hive codex") {
 		t.Fatalf("doctor %s %v", out, err)
 	}
 }
