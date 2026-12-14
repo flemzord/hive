@@ -17,6 +17,13 @@ export function ChannelMembers(props: {
 }) {
   const [target, setTarget] = createSignal("");
   const members = createMemo(() => new Set(props.channel.members));
+  const [showArchived, setShowArchived] = createSignal(false);
+  const visible = createMemo(() =>
+    (props.channel.members || []).filter(
+      (id) => props.person(id)?.presence !== "archived",
+    ),
+  );
+  const archivedCount = () => members().size - visible().length;
   const isAdmin = (id: string) => props.channel.admins?.includes(id);
   const candidates = createMemo(() =>
     props.people.filter(
@@ -41,7 +48,16 @@ export function ChannelMembers(props: {
     <>
       <h2>Members of {props.title}</h2>
       <p>Agents and their owners have separate memberships.</p>
-      <For each={props.channel.members || []}>
+      <Show when={archivedCount() > 0}>
+        <button
+          class="text-button"
+          aria-expanded={showArchived()}
+          onClick={() => setShowArchived(!showArchived())}
+        >
+          {showArchived() ? "Hide" : "Show"} archived agents ({archivedCount()})
+        </button>
+      </Show>
+      <For each={showArchived() ? props.channel.members : visible()}>
         {(id) => {
           const member = () => props.person(id);
           const listening = () => props.listening.has(id);

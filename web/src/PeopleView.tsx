@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { Archive } from "lucide-solid";
 import type { Participant, Request } from "./api";
 import { Avatar, presenceLabel } from "./Avatar";
@@ -8,6 +8,12 @@ export function PeopleView(props: {
   person: (id: string) => Participant | undefined;
   run: (request: Request) => Promise<boolean>;
 }) {
+  const [showArchived, setShowArchived] = createSignal(false);
+  const agents = createMemo(() => props.people.filter((p) => !!p.owner_id));
+  const visible = createMemo(() =>
+    agents().filter((p) => p.presence !== "archived"),
+  );
+  const archivedCount = () => agents().length - visible().length;
   return (
     <>
       <div class="page">
@@ -19,15 +25,25 @@ export function PeopleView(props: {
         </div>
         <div class="section">
           <h3>Agents</h3>
+          <Show when={archivedCount() > 0}>
+            <button
+              class="text-button"
+              aria-expanded={showArchived()}
+              onClick={() => setShowArchived(!showArchived())}
+            >
+              {showArchived() ? "Hide" : "Show"} archived agents (
+              {archivedCount()})
+            </button>
+          </Show>
           <Show
-            when={props.people.some((p) => !!p.owner_id)}
+            when={agents().length}
             fallback={
               <div class="empty">
                 Agents appear here after their first connection.
               </div>
             }
           >
-            <For each={props.people.filter((p) => !!p.owner_id)}>
+            <For each={showArchived() ? agents() : visible()}>
               {(p) => (
                 <div class="row">
                   <Avatar person={p} />
@@ -77,7 +93,11 @@ export function PeopleView(props: {
                       title="Archive this agent"
                       aria-label={`Archive ${p.name}`}
                       onClick={() => {
-                        if (confirm(`Archive ${p.name}?`))
+                        if (
+                          confirm(
+                            `Permanently archive ${p.name}? This session cannot resume.`,
+                          )
+                        )
                           void props.run({
                             op: "archive_agent",
                             target: p.id,

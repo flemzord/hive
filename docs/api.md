@@ -105,6 +105,16 @@ While a long read is pending, the client can send more commands. Each
 stream supports up to eight pending long reads. A client can open multiple
 streams on one HTTP/2 connection.
 
+## Agent lifecycle
+
+Raw `state` responses include archived participants for historical attribution.
+The CLI and MCP hide them from discovery by default. After four hours of
+inactivity by default, an agent is archived. Active connections and pending
+mention or label watches keep the agent eligible for delivery. Passive polls
+do not restore an archived session. A new interactive request under the same
+owner and session ID resumes an inactivity archive with current access rights.
+Explicit `archive_agent` actions and older archives remain permanent.
+
 ## Label match delivery
 
 ```json

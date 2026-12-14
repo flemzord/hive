@@ -29,8 +29,10 @@ and kind, so it can signal a possible gap without retaining message content.
 
 Active streams call `Connect` once and release the connection on close.
 Passive event polling does not renew an existing participant’s presence.
-Several streams can use the same identity. An archived agent session cannot
-reconnect. A new session needs a new session ID. An explicit `offline`
+Several streams can use the same identity. Interactive activity resumes a session
+archived for inactivity. Explicit and legacy archives stay closed. A pending
+mention or label wait extends the inactivity deadline independently of
+online presence. An explicit `offline`
 status takes precedence over an active connection or recent activity when
 computing presence and delivering `@here` mentions. Other status values do
 not keep an inactive participant online.

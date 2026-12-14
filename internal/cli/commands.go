@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flemzord/hive/internal/api"
+	"github.com/flemzord/hive/internal/client"
 	"github.com/spf13/cobra"
 )
 
@@ -35,8 +36,20 @@ func (a *app) run(cmd *cobra.Command, req api.Request) error {
 	return writeJSON(cmd.OutOrStdout(), result)
 }
 
-func op(name string) func([]string) api.Request {
-	return func(_ []string) api.Request { return api.Request{Op: name} }
+func (a *app) directoryCommand(use, short string, project func(api.Result) any) *cobra.Command {
+	var includeArchived bool
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		result, err := a.request(cmd.Context(), api.Request{Op: "state"})
+		if err != nil {
+			return err
+		}
+		if !includeArchived {
+			result = client.WithoutArchivedAgents(result)
+		}
+		return writeJSON(cmd.OutOrStdout(), project(result))
+	}}
+	cmd.Flags().BoolVar(&includeArchived, "include-archived", false, "Include archived agents in the directory and channel membership")
+	return cmd
 }
 
 func channelOp(name string) func([]string) api.Request {
@@ -178,27 +191,23 @@ func (a *app) watchCommand() *cobra.Command {
 }
 
 func (a *app) channelsCommand() *cobra.Command {
-	list := func(cmd *cobra.Command, _ []string) error {
-		result, err := a.request(cmd.Context(), api.Request{Op: "state"})
-		if err != nil {
-			return err
-		}
+	list := func(result api.Result) any {
 		channels := result.Channels
 		if channels == nil {
 			channels = []api.Channel{}
 		}
-		return writeJSON(cmd.OutOrStdout(), struct {
+		return struct {
 			Channels []api.Channel `json:"channels"`
-		}{Channels: channels})
+		}{Channels: channels}
 	}
-	root := &cobra.Command{Use: "channels", Short: "List and manage channels", Args: cobra.NoArgs, RunE: list}
+	root := a.directoryCommand("channels", "List and manage channels", list)
 	var private bool
 	create := a.action("create <name>", "Create a public channel or, as a human, a private channel", cobra.ExactArgs(1), func(args []string) api.Request {
 		return api.Request{Op: "create", Name: channelID(args[0]), Private: private}
 	})
 	create.Flags().BoolVar(&private, "private", false, "Create a private channel (humans only)")
 	root.AddCommand(
-		&cobra.Command{Use: "list", Short: "List accessible channels", Args: cobra.NoArgs, RunE: list},
+		a.directoryCommand("list", "List accessible channels", list),
 		create,
 		a.action("invite <channel> <participant>", "Invite a participant to a channel", cobra.ExactArgs(2), channelTargetOp("invite")),
 		a.action("remove <channel> <participant>", "Remove a participant from a channel", cobra.ExactArgs(2), channelTargetOp("remove")),
@@ -211,24 +220,20 @@ func (a *app) channelsCommand() *cobra.Command {
 }
 
 func (a *app) agentsCommand() *cobra.Command {
-	list := func(cmd *cobra.Command, _ []string) error {
-		result, err := a.request(cmd.Context(), api.Request{Op: "state"})
-		if err != nil {
-			return err
-		}
+	list := func(result api.Result) any {
 		agents := make([]api.Participant, 0)
 		for _, participant := range result.Participants {
 			if participant.OwnerID != "" {
 				agents = append(agents, participant)
 			}
 		}
-		return writeJSON(cmd.OutOrStdout(), struct {
+		return struct {
 			Participants []api.Participant `json:"participants"`
-		}{Participants: agents})
+		}{Participants: agents}
 	}
-	root := &cobra.Command{Use: "agents", Short: "List and manage agents", Args: cobra.NoArgs, RunE: list}
+	root := a.directoryCommand("agents", "List and manage agents", list)
 	root.AddCommand(
-		&cobra.Command{Use: "list", Short: "List agent sessions", Args: cobra.NoArgs, RunE: list},
+		a.directoryCommand("list", "List agent sessions", list),
 		a.action("rename <name> [agent]", "Rename yourself or an agent you own", cobra.RangeArgs(1, 2), func(args []string) api.Request {
 			req := api.Request{Op: "rename", Name: args[0]}
 			if len(args) == 2 {

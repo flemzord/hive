@@ -170,3 +170,45 @@ func TestThreadLabelTools(t *testing.T) {
 		t.Fatalf("expected reply labels to be rejected: %#v %v", res, err)
 	}
 }
+
+func TestStateCanResolveAnArchivedAuthor(t *testing.T) {
+	state := api.Result{
+		Participants:  []api.Participant{{ID: "alice"}, {ID: "old", OwnerID: "alice", Presence: "archived"}},
+		Channels:      []api.Channel{{ID: "backend", Members: []string{"alice", "old"}}},
+		Notifications: []api.Notification{{ID: "1", Message: api.Message{ID: "10", AuthorID: "old"}}},
+	}
+	server := mcp.New("test", func(_ context.Context, req api.Request) (api.Result, error) {
+		if req.Op != "state" {
+			t.Errorf("unexpected operation %q", req.Op)
+		}
+		return state, nil
+	})
+	st, ct := sdk.NewInMemoryTransports()
+	ss, err := server.Connect(t.Context(), st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	for i, args := range []map[string]any{{}, {"include_archived": true}} {
+		res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: "hive_state", Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("hive_state: %v %v", res, err)
+		}
+		b, err := json.Marshal(res.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got api.Result
+		if err = json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Participants) != i+1 || got.Participants[0].ID != "alice" || len(got.Channels) != 1 || len(got.Channels[0].Members) != i+1 || !reflect.DeepEqual(got.Notifications, state.Notifications) {
+			t.Fatalf("unexpected directory: %s", b)
+		}
+	}
+}

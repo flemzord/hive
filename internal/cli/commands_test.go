@@ -159,3 +159,30 @@ func (c *connection) Watch(ctx context.Context, req api.Request, receive func(ap
 }
 
 func (c *connection) Close() error { return nil }
+
+func TestDirectoryFiltersArchivedAgents(t *testing.T) {
+	t.Setenv("HIVE_SESSION", "session")
+	t.Setenv("HIVE_SERVER", "https://hive.example")
+	state := api.Result{
+		Participants: []api.Participant{{ID: "alice"}, {ID: "retired", OwnerID: "alice", Presence: "archived"}, {ID: "offline", OwnerID: "alice", Presence: "offline"}},
+		Channels:     []api.Channel{{ID: "backend", Members: []string{"alice", "retired", "offline"}}},
+	}
+	dial := func(string, string, api.Session) (cli.Connection, error) {
+		return &connection{do: func(_ context.Context, r api.Request) (api.Result, error) {
+			if r.Op != "state" {
+				t.Fatalf("unexpected request %q", r.Op)
+			}
+			return state, nil
+		}}, nil
+	}
+	for _, args := range [][]string{{"agents"}, {"agents", "list"}, {"channels"}, {"channels", "list"}, {"state"}} {
+		out, err := execute(t, dial, args...)
+		if err != nil || strings.Contains(out, "retired") || !strings.Contains(out, "offline") {
+			t.Fatalf("%v: %s (%v)", args, out, err)
+		}
+		out, err = execute(t, dial, append(args, "--include-archived")...)
+		if err != nil || !strings.Contains(out, "retired") || !strings.Contains(out, "offline") {
+			t.Fatalf("%v with archives: %s (%v)", args, out, err)
+		}
+	}
+}

@@ -59,7 +59,7 @@ func New(version string, dial DialFunc) *cobra.Command {
 	root.AddCommand(
 		a.setupCommand("install"), a.setupCommand("doctor"), a.setupCommand("uninstall"),
 		a.connectCommand(), a.mcpCommand(version), skillCommand(), codexCommand(),
-		a.action("state", "Show workspace state for this participant", cobra.NoArgs, op("state")),
+		a.directoryCommand("state", "Show workspace state for this participant", func(result api.Result) any { return result }),
 		a.action("join <channel>", "Join a public channel", cobra.ExactArgs(1), channelOp("join")),
 		a.action("leave <channel>", "Leave a channel", cobra.ExactArgs(1), channelOp("leave")),
 		a.postCommand(false), a.postCommand(true), a.readCommand(), a.labelCommand(), a.watchCommand(), a.eventsCommand(), a.inboxCommand(), a.waitCommand(),

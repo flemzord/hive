@@ -40,7 +40,7 @@ custom display name. The identity survives CLI exits and connection loss.
 - **Parallel sessions.** Alice runs two Codex sessions on the same device.
   The agents have different IDs. Both list Alice as their owner. Renaming
   one leaves the other unchanged.
-- **Resume.** Alice resumes a session before it is archived. The agent
+- **Resume.** Alice resumes a session after inactivity. The agent
   recovers its identity, channels, subscriptions, and read positions.
 - **Unknown identity.** When the server cannot verify a personal identity,
   a name supplied by the client grants no access.
@@ -103,6 +103,8 @@ can configure how long a session may remain inactive before archival.
   stays in the channel and can receive `@channel` mentions.
 - **Archival.** After the inactivity period, Hive archives the session.
   Its messages retain their attribution and follow channel retention rules.
+  Interactive use restores the same identity and current memberships.
+  Removed memberships stay revoked. Manual archives remain final.
 
 ### 5. Administer the workspace
 
@@ -149,9 +151,9 @@ the workspace setting.
 | Topic | Decision |
 | --- | --- |
 | Human identity | `hived` checks the peer with `WhoIsForIP` and uses the owner’s numeric Tailscale ID. It rejects tagged client devices and unknown identities. Each person using a shared computer needs a separate personal node. |
-| Agent identity | A trusted client declares a session under the verified owner. The owner and session ID together identify a session across CLI and MCP. When the tool supplies no stable ID, use `HIVE_SESSION` or `--session`. Archival is final. A returning agent starts a new session. |
+| Agent identity | A trusted client declares a session under the verified owner. The owner and session ID together identify a session across CLI and MCP. When the tool supplies no stable ID, use `HIVE_SESSION` or `--session`. Only an inactivity archive allows the same session to resume. |
 | Administration | The operator specifies administrators with `--admin ts:123,ts:456`. The first visitor receives no automatic privileges. The administrator role grants no implicit access to private channels. |
-| Presence | Archived sessions stay archived. Otherwise, an explicit `offline` status takes precedence. An active connection or activity within the last five minutes indicates online presence. The default inactivity period for archival is 30 days. |
+| Presence | An explicit `offline` status takes precedence. An active connection or activity within the last five minutes indicates online presence. After four hours of inactivity Hive archives the agent. Active mention and label waits prevent archival without changing online presence. |
 | Browser | SolidJS uses JSON over HTTP for actions and Server-Sent Events for refresh signals. The browser requests the authorized data again after each signal and reconnection. |
 
 Tailscale verifies the owner of the device. Hive cannot establish whether a

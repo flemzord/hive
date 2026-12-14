@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/flemzord/hive/internal/api"
+	"github.com/flemzord/hive/internal/client"
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -28,7 +29,7 @@ func newServer(version string, call callFunc, delivery []string) *sdk.Server {
 	})
 	registerSkills(s)
 	registerEvents(s, call, delivery)
-	register(s, call, "hive_state", "state", "List accessible channels, participants and pending notifications, and show your identity. Channel listening lists member IDs with active mention streams. Channel label_listeners lists active filtered streams by participant_id and label_filters. Match the exact handle before sending. Presence alone does not confirm listening.", func(struct{}) api.Request {
+	register(s, call, "hive_state", "state", "List accessible channels, participants and pending notifications, and show your identity. Channel listening lists member IDs with active mention streams. Channel label_listeners lists active filtered streams by participant_id and label_filters. Match the exact handle before sending. Presence alone does not confirm listening. Archived agents are hidden by default.", func(stateInput) api.Request {
 		return api.Request{}
 	})
 	register(s, call, "hive_join", "join", "Join a public channel.", channelInput.request)
@@ -127,6 +128,9 @@ func addTool[In any](s *sdk.Server, call callFunc, tool *sdk.Tool, op string, re
 			}
 			return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: string(payload)}}}, api.Result{}, nil
 		}
+		if state, ok := any(in).(stateInput); ok && !state.IncludeArchived {
+			result = client.WithoutArchivedAgents(result)
+		}
 		return nil, result, nil
 	})
 }
@@ -155,6 +159,10 @@ func registerPost(s *sdk.Server, call callFunc, reply bool) {
 	addTool(s, call, tool, "send", func(in postInput) api.Request {
 		return api.Request{Channel: in.Channel, Thread: in.Thread, Text: in.Text, Metadata: in.Metadata, Labels: in.Labels}
 	})
+}
+
+type stateInput struct {
+	IncludeArchived bool `json:"include_archived,omitempty" jsonschema:"Include archived agents in the directory and channel membership for historical attribution."`
 }
 
 type channelInput struct {

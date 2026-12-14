@@ -5,6 +5,9 @@ import (
 	"time"
 )
 
+const recordListening = `INSERT INTO agent_activity(participant,last_listened) VALUES(?,?)
+ ON CONFLICT(participant) DO UPDATE SET last_listened=excluded.last_listened`
+
 // A successful transaction publishes its next deadline. A rolled-back write
 // never postpones maintenance. Idle reads normally only compare timestamps.
 func (c *command) schedule(t time.Time) {
@@ -25,7 +28,24 @@ func (c *command) maintain() error {
 			return err
 		}
 	}
-	if err := c.exec("UPDATE participants SET archived=1 WHERE owner IS NOT NULL AND archived=0 AND last_seen<=?", c.now.Add(-c.opts.ArchiveAfter).UnixMilli()); err != nil {
+	seen := make(map[string]bool)
+	for key := range c.listeners {
+		if !seen[key.participant] {
+			if err := c.exec(recordListening, key.participant, now); err != nil {
+				return err
+			}
+			seen[key.participant] = true
+		}
+	}
+	cutoff := c.now.Add(-c.opts.ArchiveAfter).UnixMilli()
+	if err := c.exec(`INSERT INTO agent_activity(participant,automatic)
+ SELECT p.id,1 FROM participants p LEFT JOIN agent_activity a ON a.participant=p.id
+ WHERE p.owner IS NOT NULL AND p.archived=0 AND p.last_seen<=? AND COALESCE(a.last_listened,0)<=?
+ ON CONFLICT(participant) DO UPDATE SET automatic=1`, cutoff, cutoff); err != nil {
+		return err
+	}
+	if err := c.exec(`UPDATE participants SET archived=1 WHERE owner IS NOT NULL AND archived=0 AND last_seen<=?
+ AND id IN (SELECT participant FROM agent_activity WHERE automatic=1)`, cutoff); err != nil {
 		return err
 	}
 
@@ -90,7 +110,8 @@ func (c *command) maintain() error {
 		}
 	}
 	var oldest sql.NullInt64
-	if err = c.row("SELECT MIN(last_seen) FROM participants WHERE owner IS NOT NULL AND archived=0").Scan(&oldest); err != nil {
+	if err = c.row(`SELECT MIN(MAX(p.last_seen,COALESCE(a.last_listened,0))) FROM participants p
+ LEFT JOIN agent_activity a ON a.participant=p.id WHERE p.owner IS NOT NULL AND p.archived=0`).Scan(&oldest); err != nil {
 		return err
 	}
 	if oldest.Valid {

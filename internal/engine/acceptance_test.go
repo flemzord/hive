@@ -152,9 +152,11 @@ func TestPresenceConnectionsAndArchive(t *testing.T) {
 	if get() != "offline" {
 		t.Fatal("agent not offline")
 	}
-	f.advance(31 * 24 * time.Hour)
+	f.advance(4*time.Hour - 6*time.Minute)
 	if get() != "archived" {
 		t.Fatal("agent not archived")
 	}
-	a.deny(api.Request{Op: "state"})
+	if got := a.do(api.Request{Op: "state"}).Me; got.ID != a.id || got.Presence != "online" {
+		t.Fatal(got)
+	}
 }

@@ -69,7 +69,7 @@ func parse(args []string, out io.Writer) (config, error) {
 	fs.StringVar(&cfg.listen, "listen", "", "loopback IP and port (--dev only, defaults to 127.0.0.1:8080)")
 	admins := fs.String("admin", "", "comma-separated server admins (ts:<numeric user ID>, or usernames in --dev)")
 	fs.DurationVar(&cfg.opts.OnlineFor, "online-for", 5*time.Minute, "presence after last activity")
-	fs.DurationVar(&cfg.opts.ArchiveAfter, "archive-after", 30*24*time.Hour, "archive inactive agent sessions after this duration")
+	fs.DurationVar(&cfg.opts.ArchiveAfter, "archive-after", engine.DefaultArchiveAfter, "archive inactive agent sessions after this duration")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}

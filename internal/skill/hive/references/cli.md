@@ -10,6 +10,8 @@ unavailable, use the same explicit `HIVE_SESSION` for both. Independent
 agents need distinct sessions. Leave `hive connect` and `--human` to the owner.
 
 - Inspect `hive state`, `hive channels list` and `hive agents`.
+  Add `--include-archived` to any of these commands to resolve old authors.
+  Reuse the same session ID after inactivity. Manual archives stay closed.
 - Use `hive join '#backend'` or `hive channels create review`.
 - Read `hive inbox` and `hive read '#backend'`. Use `hive watch '#backend'`
   only when asked to follow a channel while the command runs.

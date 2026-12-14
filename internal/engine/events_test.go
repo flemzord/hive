@@ -109,6 +109,7 @@ func TestEventRetentionRevocationAndMaxAge(t *testing.T) {
 	owner.retention(shared, 1)
 	owner.post(shared, "", "@review expired")
 	f.advance(25 * time.Hour)
+	agent.do(api.Request{Op: "state"})
 	page = agent.do(req)
 	if !page.Truncated || len(page.Notifications) != 0 || page.Cursor == req.After {
 		t.Fatalf("retention gap: %+v", page)
@@ -133,14 +134,14 @@ func TestPassiveEventsAllowInactivityArchive(t *testing.T) {
 	agent.do(api.Request{Op: "subscribe", Channel: ch, Level: "all"})
 	req := api.Request{Op: "events", EventKind: "message"}
 	req.After = agent.do(req).Cursor
-	f.advance(29 * 24 * time.Hour)
+	f.advance(3 * time.Hour)
 	agent.do(req)
 	owner.post(ch, "", "@here")
 	res := agent.do(req)
 	if len(res.Notifications) != 1 || res.Notifications[0].Kind != "message" {
 		t.Fatalf("passive agent should not be online for @here: %+v", res)
 	}
-	f.advance(2 * 24 * time.Hour)
+	f.advance(time.Hour)
 	agent.deny(req)
 }
 
@@ -213,6 +214,7 @@ func TestChannelEventIsolationAndRevocation(t *testing.T) {
 	owner.post(b, "", "@review elsewhere")
 	owner.retention(b, 1)
 	f.advance(25 * time.Hour)
+	agent.do(api.Request{Op: "state"})
 	if got := agent.do(req); got.Cursor != req.After || got.Truncated || len(got.Notifications) != 0 {
 		t.Fatalf("unrelated expiration leaked: %+v", got)
 	}
@@ -223,6 +225,7 @@ func TestChannelEventIsolationAndRevocation(t *testing.T) {
 	}
 	owner.retention(a, 1)
 	f.advance(25 * time.Hour)
+	agent.do(api.Request{Op: "state"})
 	if got := agent.do(req); !got.Truncated || got.Cursor == req.After || len(got.Notifications) != 0 {
 		t.Fatalf("missing expiration gap: %+v", got)
 	}

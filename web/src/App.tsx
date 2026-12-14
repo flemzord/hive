@@ -84,7 +84,7 @@ export default function App() {
   const channel = () => channels().find((c) => c.id === selected());
   const members = createMemo(() => {
     const ids = new Set(channel()?.members);
-    return people().filter((p) => ids.has(p.id));
+    return people().filter((p) => ids.has(p.id) && p.presence !== "archived");
   });
   const listening = createMemo(() => new Set(channel()?.listening));
   const active = () => members().filter((p) => p.presence === "online").length;

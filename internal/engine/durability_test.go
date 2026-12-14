@@ -53,7 +53,7 @@ func TestConcurrentRevocationEndsAccess(t *testing.T) {
 		t.Fatal("implicit reinvitation")
 	}
 }
-func TestLazyMaintenanceCannotReviveOrExposeExpiredContent(t *testing.T) {
+func TestLazyMaintenanceResumesWithoutExpiredContent(t *testing.T) {
 	f := fixture(t)
 	alice := f.human("alice")
 	a := f.agent("alice", "codex")
@@ -70,9 +70,13 @@ func TestLazyMaintenanceCannotReviveOrExposeExpiredContent(t *testing.T) {
 		t.Fatal("deleted cursor invalidated page")
 	}
 	f.now = f.now.Add(31 * 24 * time.Hour)
-	a.deny(api.Request{Op: "state"})
+	if a.do(api.Request{Op: "state"}).Me.ID != a.id {
+		t.Fatal("identity changed")
+	}
 	f.restart()
-	a.deny(api.Request{Op: "state"})
+	if a.historyLen(ch) != 0 {
+		t.Fatal("expired messages returned")
+	}
 }
 func TestWriterRespectsQueuedDeadline(t *testing.T) {
 	f := fixture(t)

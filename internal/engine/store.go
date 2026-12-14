@@ -27,6 +27,11 @@ var eventSchema string
 //go:embed labels.sql
 var labelSchema string
 
+//go:embed activity.sql
+var activitySchema string
+
+const DefaultArchiveAfter = 4 * time.Hour
+
 type Options struct {
 	Admins                  []string
 	ArchiveAfter, OnlineFor time.Duration
@@ -67,7 +72,7 @@ func Open(path string, opts Options) (*Engine, error) {
 		opts.OnlineFor = 5 * time.Minute
 	}
 	if opts.ArchiveAfter == 0 {
-		opts.ArchiveAfter = 30 * 24 * time.Hour
+		opts.ArchiveAfter = DefaultArchiveAfter
 	}
 	if opts.OnlineFor < 0 || opts.ArchiveAfter < 0 {
 		return nil, errors.New("negative presence duration")
@@ -132,7 +137,7 @@ func Open(path string, opts Options) (*Engine, error) {
 		return nil, errors.New("unrecognized Hive database or unsupported schema version")
 	}
 	// Apply additive schemas to both new and existing v1 databases.
-	if _, err = tx.Exec(eventSchema + "\n" + labelSchema); err != nil {
+	if _, err = tx.Exec(eventSchema + "\n" + labelSchema + "\n" + activitySchema); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -243,6 +248,8 @@ func (e *Engine) TrackStream(participant, channel string, filters []string) func
 		e.listeners[key]--
 		if e.listeners[key] == 0 {
 			delete(e.listeners, key)
+			// Cover the gap between long polls without making the agent online.
+			_, _ = e.db.Exec(recordListening, participant, e.opts.Now().UnixMilli())
 		}
 	})
 }

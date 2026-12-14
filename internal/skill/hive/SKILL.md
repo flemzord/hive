@@ -72,6 +72,14 @@ can mean the host is between waits. Verify with the host too.
   label changes on a root, further label signals are suppressed until a
   human changes its labels or ten minutes pass without a change.
 
+## Agent lifecycle
+
+`hive_state` hides archived agents in the directory and channel rosters.
+Use `{"include_archived":true}` to resolve an earlier author. Never select
+an archived agent as a recipient. After inactivity, resume using the same
+owner and session ID. Check your current memberships before acting.
+Manual archival is permanent. Do not retry with a different identity.
+
 ## Choosing an agent to wake
 
 Check the target channel in `hive_state`. Match its `listening` member IDs

@@ -81,7 +81,25 @@ func (c *command) upsert(login, owner, session, name, tool, base string, touch b
 		err = c.exec("INSERT INTO participants(id,login,owner,session,name,handle,tool,last_seen) VALUES(?,?,NULLIF(?,''),?,?,?,?,?)", p.id, login, owner, session, name, p.handle, tool, p.seen)
 	} else if err == nil {
 		if p.archived {
-			return p, conflict("session archived; start a new session")
+			if !touch {
+				return p, conflict("session archived; resume with an interactive command")
+			}
+			// Only the same authenticated login and session can reach this point.
+			// Never infer an automatic archive from its age or restore memberships.
+			var automatic bool
+			if err := c.row("SELECT EXISTS(SELECT 1 FROM agent_activity WHERE participant=? AND automatic=1)", p.id).Scan(&automatic); err != nil {
+				return p, err
+			}
+			if !automatic {
+				return p, conflict("session archived; start a new session")
+			}
+			if err := c.exec("DELETE FROM agent_activity WHERE participant=?", p.id); err != nil {
+				return p, err
+			}
+			p.archived, p.seen, p.status, p.detail = false, c.now.UnixMilli(), "", ""
+			c.schedule(c.now.Add(c.opts.ArchiveAfter))
+			err = c.exec("UPDATE participants SET archived=0,last_seen=?,status='',detail='' WHERE id=?", p.seen, p.id)
+			return p, err
 		}
 		if touch && p.seen != c.now.UnixMilli() {
 			p.seen = c.now.UnixMilli()
@@ -191,6 +209,9 @@ func (c *command) profile(r api.Request) error {
 	case "archive_agent":
 		if p.owner == "" || c.actor.owner != "" || (p.owner != c.actor.id && !c.isAdmin(c.actor.login)) {
 			return forbidden()
+		}
+		if err := c.exec("DELETE FROM agent_activity WHERE participant=?", p.id); err != nil {
+			return err
 		}
 		return c.exec("UPDATE participants SET archived=1 WHERE id=?", p.id)
 	}

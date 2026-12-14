@@ -944,3 +944,103 @@ describe("Conversation labels", () => {
     );
   });
 });
+
+it("hides archived agents by default and preserves attribution and membership controls", async () => {
+  const agent = {
+    ...me,
+    id: "agent1",
+    name: "Old reviewer",
+    handle: "review",
+    owner_id: me.id,
+    role: "agent",
+    presence: "archived",
+  };
+  vi.mocked(action).mockImplementation(async (req) =>
+    req.op === "state"
+      ? {
+          me,
+          participants: [me, agent],
+          channels: [
+            {
+              id: "c1",
+              name: "backend",
+              kind: "public",
+              members: [me.id, agent.id],
+              admins: [me.id],
+              unread: 0,
+            },
+          ],
+        }
+      : { messages: [{ ...message, author_id: agent.id }] },
+  );
+  render(() => <App />);
+  await screen.findByText("Old reviewer");
+  expect(document.querySelector(".topbar")?.textContent).toContain("1 member");
+  const input = screen.getByLabelText("Write a message");
+  fireEvent.input(input, { target: { value: "@rev" } });
+  expect(screen.queryByRole("option", { name: /@review/ })).toBeNull();
+  fireEvent.click(screen.getByLabelText("Members"));
+  expect(screen.queryByLabelText("Remove Old reviewer")).toBeNull();
+  fireEvent.click(screen.getByText("Show archived agents (1)"));
+  fireEvent.click(screen.getByLabelText("Remove Old reviewer"));
+  expect(action).toHaveBeenCalledWith({
+    op: "remove",
+    channel: "c1",
+    target: agent.id,
+  });
+  fireEvent.click(screen.getByText("Close"));
+  fireEvent.click(screen.getByText("Agents and members"));
+  await screen.findByText("Show archived agents (1)");
+  expect(screen.queryByText(/@review/)).toBeNull();
+  fireEvent.click(screen.getByText("Show archived agents (1)"));
+  expect(screen.getByText(/@review · Archived/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Hide archived agents (1)"));
+  expect(screen.queryByText(/@review/)).toBeNull();
+});
+
+it("restores a returning agent in channel counts and suggestions on refresh", async () => {
+  const agent = {
+    ...me,
+    id: "agent1",
+    name: "Reviewer",
+    handle: "review",
+    owner_id: me.id,
+    role: "agent",
+    presence: "archived",
+  };
+  let returning = false;
+  vi.mocked(action).mockImplementation(async (req) =>
+    req.op === "state"
+      ? {
+          me,
+          participants: [
+            me,
+            returning ? { ...agent, presence: "online" } : agent,
+          ],
+          channels: [
+            {
+              id: "c1",
+              name: "backend",
+              kind: "public",
+              members: [me.id, agent.id],
+              unread: 0,
+            },
+          ],
+        }
+      : { messages: [message] },
+  );
+  render(() => <App />);
+  await screen.findByText("Hello");
+  expect(document.querySelector(".topbar")?.textContent).toContain("1 member");
+  returning = true;
+  Events.current.onmessage?.();
+  await waitFor(() =>
+    expect(document.querySelector(".topbar")?.textContent).toContain(
+      "2 members",
+    ),
+  );
+  fireEvent.input(screen.getByLabelText("Write a message"), {
+    target: { value: "@rev" },
+  });
+  expect(screen.getByRole("option", { name: /@review/ })).toBeTruthy();
+});
