@@ -1,7 +1,9 @@
 import { createSignal, Show } from "solid-js";
+import { ThemeSettings, type Theme } from "./Theme";
 import type { Participant, Request } from "./api";
 
 export function SettingsView(props: {
+  theme: Theme;
   me?: Participant;
   retentionDays?: number;
   run: (request: Request, after?: () => void) => Promise<boolean>;
@@ -18,6 +20,7 @@ export function SettingsView(props: {
           <p>Your profile and workspace settings.</p>
         </div>
       </div>
+      <ThemeSettings theme={props.theme} />
       <div class="section">
         <h3>Your profile</h3>
         <div class="form-grid">

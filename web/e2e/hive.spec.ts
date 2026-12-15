@@ -690,3 +690,37 @@ test("follows system color changes without losing the open thread or draft", asy
     "rgb(37, 43, 56)",
   );
 });
+
+test("theme shortcuts and settings stay in sync across reloads and tabs", async ({
+  workspace: { url },
+  page,
+}, info) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(url + "/#/settings");
+  const shortcut = page.getByRole("combobox", { name: "Theme" });
+  const appearance = page.getByRole("radiogroup", { name: "Theme" });
+  const root = page.locator("html");
+  await expect(shortcut).toHaveValue("system");
+  await expect(appearance.getByLabel("System")).toBeChecked();
+  await shortcut.selectOption("dark");
+  await expect(appearance.getByLabel("Dark")).toBeChecked();
+  await expect(root).toHaveCSS("color-scheme", "dark");
+  await page.reload();
+  await expect(shortcut).toHaveValue("dark");
+  await expect(root).toHaveCSS("color-scheme", "dark");
+  await page.screenshot({ path: info.outputPath("theme-settings.png") });
+  const other = await page.context().newPage();
+  await other.goto(url);
+  await expect(other.locator("html")).toHaveCSS("color-scheme", "dark");
+  await appearance.getByLabel("Light").check();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(root).toHaveCSS("color-scheme", "light");
+  await expect(shortcut).toHaveValue("light");
+  await expect(other.locator("html")).toHaveCSS("color-scheme", "light");
+  await other.close();
+  await appearance.getByLabel("System").check();
+  await expect(root).toHaveCSS("color-scheme", "dark");
+  await expect(shortcut).toHaveValue("system");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveCSS("color-scheme", "light");
+});

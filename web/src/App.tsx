@@ -25,6 +25,7 @@ import {
 } from "lucide-solid";
 import { action, type Message, type Result, type Request } from "./api";
 import { createStore, reconcile } from "solid-js/store";
+import { createTheme, ThemeShortcut } from "./Theme";
 import { Avatar } from "./Avatar";
 import { NewChannel } from "./NewChannel";
 import { ChannelMembers } from "./ChannelMembers";
@@ -52,6 +53,7 @@ type Dialog =
   | "quick"
   | null;
 export default function App() {
+  const theme = createTheme();
   const [state, setState] = createSignal<Result>({});
   const [selected, setSelected] = createSignal("");
   const [view, setView] = createSignal<Destination["view"]>("conversation");
@@ -588,6 +590,7 @@ export default function App() {
             <strong>{state().me?.name || "Connecting…"}</strong>
             <small>{connected() ? "Connected to Hive" : "Reconnecting"}</small>
           </div>
+          <ThemeShortcut theme={theme} />
         </div>
       </aside>
       <main class="main" classList={{ "thread-open": !!thread() }}>
@@ -930,6 +933,7 @@ export default function App() {
               </Show>
               <Show when={view() === "settings"}>
                 <SettingsView
+                  theme={theme}
                   me={state().me}
                   retentionDays={state().retention_days}
                   run={run}
