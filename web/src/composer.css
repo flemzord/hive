@@ -10,7 +10,7 @@
   max-height: 220px;
   overflow-y: auto;
   padding: 4px;
-  background: #fff;
+  background: var(--raised);
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: 0 8px 24px #222c3a24;
@@ -29,7 +29,7 @@
 }
 .mention-option[aria-selected="true"],
 .mention-option:hover {
-  background: #eeeffc;
+  background: var(--highlight);
 }
 .mention-option small {
   margin-left: auto;
@@ -65,12 +65,12 @@
 }
 .composer-tool:hover,
 .composer-tool[aria-expanded="true"] {
-  background: #eeeffc;
+  background: var(--highlight);
   color: var(--accent);
 }
 .markdown .mention {
   color: var(--accent);
-  background: #eeeffc;
+  background: var(--highlight);
   border-radius: 3px;
   padding: 0 2px;
   font-weight: 600;

@@ -647,3 +647,46 @@ test("label watches show their filters and emit only a matching root", async ({
     await stopped;
   }
 });
+
+test("follows system color changes without losing the open thread or draft", async ({
+  workspace: { url, cli },
+  page,
+}, info) => {
+  cli("alice", "", "channels", "create", "backend");
+  cli("alice", "Codex", "join", "backend");
+  const root = cli(
+    "alice",
+    "Codex",
+    "send",
+    "backend",
+    "Review the `migration` before deploying.",
+    "--label",
+    "status=review",
+  ).message!;
+  cli("alice", "", "reply", "backend", root.id, "Thanks @codex, checking now.");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(url);
+  await page.getByRole("button", { name: /1 reply/ }).click();
+  const draft = page.getByRole("textbox", { name: "Reply in thread" });
+  await draft.fill("The migration is ready.");
+  const thread = page.locator(".thread");
+  const channel = page.locator(".conversation");
+  const dark = await thread.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  );
+  await expect(channel).toHaveCSS("background-color", dark);
+  await expect(thread).toHaveCSS("background-color", "rgb(28, 32, 42)");
+  await page.screenshot({ path: info.outputPath("dark-thread.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(thread).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(channel).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(thread).toHaveCSS("background-color", dark);
+  await expect(draft).toHaveValue("The migration is ready.");
+  await page.getByRole("button", { name: "Close thread" }).click();
+  await page.getByRole("button", { name: "Members", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCSS(
+    "background-color",
+    "rgb(37, 43, 56)",
+  );
+});
