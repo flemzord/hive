@@ -23,7 +23,7 @@
     "jsdom": "^26.0.0",
     "prettier": "^3.10.2",
     "typescript": "^5.8.2",
-    "vite": "^6.2.2",
+    "vite": "^8.4.2",
     "vite-plugin-solid": "^2.11.6",
     "vitest": "^5.1.2"
   }
