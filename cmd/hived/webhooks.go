@@ -7,15 +7,19 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/flemzord/hive/internal/engine"
 	"github.com/flemzord/hive/internal/githubhook"
 	"github.com/flemzord/hive/internal/server"
 	"go.yaml.in/yaml/v3"
 )
 
 type webhookConfig struct {
-	secret []byte
-	routes []githubhook.Route
+	debounce    time.Duration
+	deduplicate bool
+	secret      []byte
+	routes      []githubhook.Route
 }
 
 // Validate everything before starting the node or advertising a public listener.
@@ -36,8 +40,10 @@ func loadWebhooks(path string) (*webhookConfig, error) {
 		} `yaml:"webhooks"`
 		Integrations struct {
 			GitHub struct {
-				SecretEnv string             `yaml:"secret_env"`
-				Routes    []githubhook.Route `yaml:"routes"`
+				Debounce    time.Duration      `yaml:"debounce"`
+				Deduplicate bool               `yaml:"deduplicate_by_sha"`
+				SecretEnv   string             `yaml:"secret_env"`
+				Routes      []githubhook.Route `yaml:"routes"`
 			} `yaml:"github"`
 		} `yaml:"integrations"`
 	}
@@ -59,13 +65,29 @@ func loadWebhooks(path string) (*webhookConfig, error) {
 	if err := githubhook.ValidateRoutes(gh.Routes); err != nil {
 		return nil, fmt.Errorf("invalid GitHub routes: %w", err)
 	}
+	if gh.Debounce < 0 || (gh.Debounce > 0 && gh.Debounce < time.Millisecond) || (gh.Deduplicate && gh.Debounce == 0) {
+		return nil, errors.New("GitHub debounce must be at least 1ms when enabled or deduplicating by SHA")
+	}
 	secret := os.Getenv(gh.SecretEnv)
 	if strings.TrimSpace(secret) == "" {
 		return nil, errors.New("integrations.github.secret_env must name a nonempty environment variable")
 	}
-	return &webhookConfig{secret: []byte(secret), routes: gh.Routes}, nil
+	return &webhookConfig{debounce: gh.Debounce, deduplicate: gh.Deduplicate, secret: []byte(secret), routes: gh.Routes}, nil
 }
 
-func (cfg *webhookConfig) handler(app *server.Server) http.Handler {
+func (cfg *webhookConfig) handler(app *server.Server, queue *server.GitHubQueue) http.Handler {
+	if queue != nil {
+		return githubhook.NewDebounced(cfg.secret, cfg.routes, queue.Enqueue)
+	}
 	return githubhook.New(cfg.secret, cfg.routes, app.PublishGitHub)
+}
+
+func (cfg *webhookConfig) queue(app *server.Server) *server.GitHubQueue {
+	if cfg.debounce == 0 {
+		return nil
+	}
+	return app.NewGitHubQueue(engine.GitHubPolicy{
+		Debounce: cfg.debounce, Deduplicate: cfg.deduplicate,
+		Destination: func(repo, action string) string { return githubhook.Destination(cfg.routes, repo, action) },
+	})
 }

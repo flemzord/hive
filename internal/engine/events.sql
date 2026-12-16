@@ -44,3 +44,19 @@ CREATE TABLE IF NOT EXISTS github_deliveries (
     created INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS github_deliveries_created ON github_deliveries(created);
+
+-- Only the newest publishable version of a PR is queued. A null due time
+-- retains the GitHub update watermark after cancellation or publication.
+CREATE TABLE IF NOT EXISTS github_reviews (
+    pr TEXT PRIMARY KEY,
+    updated INTEGER NOT NULL,
+    cancelled INTEGER NOT NULL DEFAULT 0,
+    due INTEGER,
+    request BLOB,
+    CHECK ((due IS NULL) = (request IS NULL))
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS github_due ON github_reviews(due) WHERE due IS NOT NULL;
+-- One irreversible fingerprint per published (repository, PR number, SHA).
+CREATE TABLE IF NOT EXISTS github_published (
+    fingerprint BLOB PRIMARY KEY
+) WITHOUT ROWID;

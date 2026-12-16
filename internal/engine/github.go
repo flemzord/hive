@@ -38,6 +38,10 @@ func (e *Engine) GitHubDestination(ctx context.Context, ref string) (string, err
 // operator chooses the destination, never the webhook payload. A false result
 // without an error means the delivery was already committed.
 func (e *Engine) PublishGitHub(ctx context.Context, delivery, digest string, req api.Request) (bool, error) {
+	return e.acceptGitHub(ctx, delivery, digest, req, nil)
+}
+
+func (e *Engine) acceptGitHub(ctx context.Context, delivery, digest string, req api.Request, policy *GitHubPolicy) (bool, error) {
 	if !strings.HasPrefix(req.Channel, "c:") || !validLabel(delivery, 128) || len(digest) != 64 || req.Labels["source"] != "github" || req.ReplyTo != "" {
 		return false, invalid("invalid GitHub delivery")
 	}
@@ -45,13 +49,13 @@ func (e *Engine) PublishGitHub(ctx context.Context, delivery, digest string, req
 		return false, err
 	}
 	defer e.mu.Unlock()
-	var posted bool
+	var accepted bool
 	err := e.transaction(ctx, func(c *command) error {
 		if err := c.maintainIfDue(); err != nil {
 			return err
 		}
 		// GitHub signs the body, but not the delivery ID. Deduplicate both
-		// in the same transaction as the message and its label transitions.
+		// in the same transaction as the message or pending review.
 		result, err := c.tx.ExecContext(ctx, `INSERT INTO github_deliveries(delivery,digest,created)
  VALUES(?,?,?) ON CONFLICT DO NOTHING`, delivery, digest, c.now.UnixMilli())
 		if err != nil {
@@ -62,14 +66,18 @@ func (e *Engine) PublishGitHub(ctx context.Context, delivery, digest string, req
 			return err
 		}
 		c.schedule(c.now.Add(githubDeliveryRetention))
+		if policy != nil {
+			accepted, err = c.queueGitHub(req, *policy)
+			return err
+		}
 		ch, err := c.conversation(req.Channel)
 		if err != nil {
 			return err
 		}
 		c.actor = person{id: githubID}
 		_, err = c.send(ch, api.Request{Op: "send", Text: req.Text, Metadata: req.Metadata, Labels: req.Labels})
-		posted = err == nil
+		accepted = err == nil
 		return err
 	})
-	return posted && err == nil, err
+	return accepted && err == nil, err
 }

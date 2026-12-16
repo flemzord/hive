@@ -3,12 +3,16 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,14 +20,25 @@ import (
 	"github.com/flemzord/hive/internal/api"
 	"github.com/flemzord/hive/internal/client"
 	"github.com/flemzord/hive/internal/engine"
+	"github.com/google/uuid"
 )
 
 func TestGitHubBroadcast(t *testing.T) {
 	_, hived := buildHive(t)
 	const secret = "local-test-secret-only"
 	t.Setenv("HIVE_GITHUB_WEBHOOK_SECRET", secret)
-	config := filepath.Join("..", "..", "docs", "github-webhooks.yaml")
+	example, err := os.ReadFile(filepath.Join("..", "..", "docs", "github-webhooks.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
+	config := filepath.Join(dir, "github-webhooks.yaml")
+	if !bytes.Contains(example, []byte("debounce: 30s")) {
+		t.Fatal("expected 30s debounce in example config")
+	}
+	if err := os.WriteFile(config, bytes.Replace(example, []byte("debounce: 30s"), []byte("debounce: 1s"), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
 	db, err := engine.Open(filepath.Join(dir, "development.db"), engine.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -79,8 +94,15 @@ func TestGitHubBroadcast(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	const body = `{"repository":{"full_name":"example/ledger"},"action":"opened","number":17,"pull_request":{"title":"Check @channel","user":{"login":"alice"},"head":{"sha":"0123456789012345678901234567890123456789","ref":"fix"},"base":{"ref":"main"}}}`
-	post := func(url string, want int) {
+	const firstSHA = "0123456789012345678901234567890123456789"
+	const lastSHA = "abcdef0123456789abcdef0123456789abcdef01"
+	post := func(url, action, sha string, want int) {
+		t.Helper()
+		reviewer := ""
+		if action == "review_requested" {
+			reviewer = `"requested_reviewer":{"login":"bob"},`
+		}
+		body := fmt.Sprintf(`{"repository":{"full_name":"example/ledger"},"action":%q,%s"number":17,"pull_request":{"title":"Check @channel","user":{"login":"alice"},"head":{"sha":%q,"ref":"fix"},"base":{"ref":"main"}}}`, action, reviewer, sha)
 		req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
@@ -88,7 +110,7 @@ func TestGitHubBroadcast(t *testing.T) {
 		mac := hmac.New(sha256.New, []byte(secret))
 		mac.Write([]byte(body))
 		req.Header.Set("X-Hub-Signature-256", fmt.Sprintf("sha256=%x", mac.Sum(nil)))
-		req.Header.Set("X-GitHub-Delivery", "723efba0-fc44-4f69-b76d-47f3a1637412")
+		req.Header.Set("X-GitHub-Delivery", uuid.NewString())
 		req.Header.Set("X-GitHub-Event", "pull_request")
 		req.Header.Set("Content-Type", "application/json")
 		res, err := http.DefaultClient.Do(req)
@@ -97,11 +119,21 @@ func TestGitHubBroadcast(t *testing.T) {
 		}
 		res.Body.Close()
 		if res.StatusCode != want {
-			t.Fatalf("%s returned %d, want %d", url, res.StatusCode, want)
+			t.Fatalf("%s %s returned %d, want %d", url, action, res.StatusCode, want)
 		}
 	}
-	post(strings.TrimSuffix(hook, "/webhooks/github")+"/api/v1/action", 404)
-	post(hook, 201)
+	post(strings.TrimSuffix(hook, "/webhooks/github")+"/api/v1/action", "opened", firstSHA, 404)
+	post(hook, "opened", firstSHA, 202)
+	post(hook, "opened", firstSHA, 204) // identical signed body, new delivery ID
+	post(hook, "review_requested", firstSHA, 202)
+	if len(do(human, api.Request{Op: "read", Channel: ch}).Messages) != 0 {
+		t.Fatal("published before the debounce window elapsed")
+	}
+	// Spread the burst across the window. Check the persisted creation time
+	// rather than the time the test process happens to receive the signal.
+	time.Sleep(300 * time.Millisecond)
+	lastPush := time.Now().Truncate(time.Millisecond)
+	post(hook, "synchronize", lastSHA, 202)
 	var messageID string
 	for range 2 {
 		got := <-ready
@@ -114,10 +146,28 @@ func TestGitHubBroadcast(t *testing.T) {
 		}
 		messageID = id
 	}
-	post(hook, 204)
-	messages := do(human, api.Request{Op: "read", Channel: ch, LabelFilters: filters}).Messages
+	// A different action and delivery for the published SHA must not queue a second review.
+	post(hook, "reopened", lastSHA, 204)
+	time.Sleep(1200 * time.Millisecond)
+	messages := do(human, api.Request{Op: "read", Channel: ch}).Messages
 	if len(messages) != 1 || messages[0].ID != messageID || messages[0].AuthorID != "i:github" || messages[0].Labels["number"] != "17" {
 		t.Fatalf("unexpected messages: %+v", messages)
+	}
+	published, err := time.Parse(time.RFC3339Nano, messages[0].CreatedAt)
+	if err != nil || published.Before(lastPush.Add(time.Second)) {
+		t.Fatalf("published at %s after last push at %s: %v", published, lastPush, err)
+	}
+	var metadata struct {
+		HeadSHA   string   `json:"head_sha"`
+		Actions   []string `json:"actions"`
+		Reviewers []string `json:"requested_reviewers"`
+	}
+	if err := json.Unmarshal(messages[0].Metadata, &metadata); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(metadata.Actions)
+	if metadata.HeadSHA != lastSHA || !slices.Equal(metadata.Actions, []string{"opened", "review_requested", "synchronize"}) || !slices.Equal(metadata.Reviewers, []string{"bob"}) {
+		t.Fatalf("unexpected merged metadata: %+v", metadata)
 	}
 	if len(do(human, api.Request{Op: "inbox"}).Notifications) != 0 {
 		t.Fatal("PR title triggered a mention")

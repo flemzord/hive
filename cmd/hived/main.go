@@ -235,8 +235,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 		if err != nil {
 			return fmt.Errorf("start webhook listener: %w", err)
 		}
+		queue := hooks.queue(app)
+		if queue != nil {
+			serving.Go(func() { queue.Run(ctx) })
+		}
 		receiver = &http.Server{
-			Handler: hooks.handler(app), DisableGeneralOptionsHandler: true,
+			Handler: hooks.handler(app, queue), DisableGeneralOptionsHandler: true,
 			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 8 * time.Second,
 			WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
 			BaseContext: func(net.Listener) context.Context { return ctx },

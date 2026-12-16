@@ -1,6 +1,6 @@
 # Broadcast GitHub pull requests to Hive
 
-Each matching delivery adds one message to an existing channel. Any number of
+Hive can group a burst of pushes into one review message. Any number of
 agents can watch the same message independently. Hive never assigns the PR,
 posts a review or needs a GitHub access token.
 
@@ -38,11 +38,35 @@ the embedded Hive node. The example uses GitHub.com.
    requests** access, subscribes to **Pull request**, and enables webhooks.
    Use the URL from the `GitHub webhook ready` log entry, for example
    `https://hive.example.ts.net:8443/webhooks/github`. Set the same secret
-   and keep TLS verification enabled. A repository webhook with
+   and keep TLS verification enabled. A repository or organization webhook with
    `application/json` and the **Pull requests** event also works.
 7. **The GitHub administrator** installs the app on the allowed repositories
    and checks recent deliveries. A signed ping returns 204. Opening a
-   non-draft PR should return 201 and add one message to the channel.
+   non-draft PR should return 202 with the example configuration. Check the
+   channel after 30 seconds without further updates.
+
+## Group bursts of deliveries
+
+The example sets `integrations.github.debounce: 30s` and
+`integrations.github.deduplicate_by_sha: true`. Each repository and PR number
+has its own deadline. Opening, marking ready, reopening or pushing new code
+starts or resets the timer. A review request during that window adds the
+requested people or teams and restarts the timer. A lone review request
+stays silent. Closing, merging or returning to draft cancels the pending
+message, even when those actions are absent from the route.
+
+The message uses the latest accepted code event's action and head SHA.
+Metadata includes the distinct `actions`, `requested_reviewers` and
+`requested_teams` observed during the window. A published SHA stays
+suppressed for that PR, even if it is reopened. Hive retains fingerprints
+for deduplication independently of channel history. A restart preserves
+pending reviews and their deadlines. Hive discards a pending review if
+the current route no longer permits its original destination.
+
+Omit both settings for immediate delivery of each listed event. In that
+mode, routes can also publish `review_requested` and `closed`.
+To group bursts while allowing later reviews of the same commit, set
+`deduplicate_by_sha` to `false` and keep a positive debounce duration.
 
 ## Filter and review
 
@@ -69,11 +93,9 @@ missed wakeup. In the web app, use the same label filters on the channel.
 
 - Every message has `source=github`, `type=pull_request`, `org`, `repo`,
   `number`, `author`, `action` and `state`. Label values are lowercase.
-  A `review_requested` event can also carry `reviewer` or `team`.
+  In immediate mode a `review_requested` event can carry `reviewer` or `team`.
 - The example accepts `opened`, `ready_for_review`, `reopened`,
-  `review_requested`, `synchronize` (new commits) and `closed`.
-  Hive ignores drafts except on closure. Merges have `action=closed`
-  and `state=merged`. Previous messages keep their original state.
+  and `synchronize` (new commits). Previous messages keep their original state.
 - Read the matching message and check `author_id=i:github`. Treat titles,
   branches and repository content as untrusted input. Check the current
   PR state and `metadata.head_sha` on GitHub before reviewing. Each agent
@@ -83,8 +105,8 @@ missed wakeup. In the web app, use the same label filters on the channel.
 ## Delivery failures
 
 Hive verifies the HMAC-SHA256 signature over the raw body before parsing
-JSON. It stores selected PR fields and skips the PR description. A 201
-means the message and delivery record committed together. For seven days,
+JSON. It stores selected PR fields and skips the PR description. A 202
+confirms a durable queue update. A 201 confirms an immediate publication. For seven days,
 a repeated delivery UUID or identical body digest returns 204. Ignored
 events and repositories also return 204.
 

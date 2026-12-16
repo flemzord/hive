@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -184,10 +185,10 @@ func TestActivity(t *testing.T) {
 		p.Repository.FullName = "acme/payments"
 		p.RequestedReviewer.Login = ""
 		p.RequestedTeam.Slug = "Core"
-		if got := p.destination(routes()); got != "all" {
+		if got := p.destination(routes(), false); got != "all" {
 			t.Fatalf("%s routed to %q", action, got)
 		}
-		m, err := p.message("all", uuidText)
+		m, err := p.message("all", uuidText, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,10 +200,70 @@ func TestActivity(t *testing.T) {
 				t.Fatal(m.Labels)
 			}
 			p.PullRequest.Merged = true
-			m, err = p.message("all", uuidText)
+			m, err = p.message("all", uuidText, false)
 			if err != nil || m.Labels["state"] != "merged" {
 				t.Fatalf("%+v %v", m, err)
 			}
 		}
+	}
+}
+
+func TestDebouncedDelivery(t *testing.T) {
+	routes := []Route{
+		{"opened", []string{"acme/ledger"}, []string{"pull_request.opened"}},
+		{"all", []string{"acme/*"}, []string{"pull_request.synchronize", "pull_request.ready_for_review", "pull_request.reopened"}},
+	}
+	if Destination(routes, "Acme/Ledger", "synchronize") != "all" || Destination(routes, "acme/ledger", "closed") != "" || Destination(routes, "other/ledger", "opened") != "" {
+		t.Fatal("pending message did not match repository and action")
+	}
+	const timestamp = "2026-12-16T17:00:00Z"
+	event := func(action string) string {
+		return strings.NewReplacer(`"review_requested"`, `"`+action+`"`, `"draft":false`, `"draft":false, "updated_at":"`+timestamp+`"`).Replace(body)
+	}
+	for _, tc := range []struct {
+		name, payload, channel, action string
+		status                         int
+	}{
+		{"opened", event("opened"), "opened", "opened", 202},
+		{"ready", event("ready_for_review"), "all", "ready_for_review", 202},
+		{"reopened", event("reopened"), "all", "reopened", 202},
+		{"updated", event("synchronize"), "all", "synchronize", 202},
+		{"closed", event("closed"), "opened", "closed", 202},
+		{"converted", event("converted_to_draft"), "opened", "converted_to_draft", 202},
+		{"draft", strings.Replace(event("synchronize"), `"draft":false`, `"draft":true`, 1), "opened", "converted_to_draft", 202},
+		{"review", strings.Replace(event("review_requested"), `"requested_reviewer":{"login":"Alice"}`, `"requested_reviewer":{"login":"Eve"},"requested_team":{"slug":"api"}`, 1), "opened", "review_requested", 202},
+		{"unmatched action", event("edited"), "", "", 204},
+		{"disallowed control", strings.Replace(event("closed"), "Acme/Ledger", "Other/Ledger", 1), "", "", 204},
+		{"unconfigured trigger", strings.Replace(event("opened"), "Acme/Ledger", "Acme/Other", 1), "", "", 204},
+		{"bad number", strings.Replace(event("closed"), `"number":42`, `"number":0`, 1), "", "", 400},
+		{"bad timestamp", strings.Replace(event("opened"), timestamp, "invalid", 1), "", "", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got api.Request
+			h := NewDebounced([]byte(secret), routes, func(_ context.Context, id, digest string, r api.Request) (bool, error) {
+				got = r
+				return true, nil
+			})
+			resp := httptest.NewRecorder()
+			h.ServeHTTP(resp, signed(tc.payload))
+			if resp.Code != tc.status || got.Channel != tc.channel || got.Labels["action"] != tc.action {
+				t.Fatalf("status %d channel %q labels %v", resp.Code, got.Channel, got.Labels)
+			}
+			if tc.status != 202 {
+				return
+			}
+			var meta struct {
+				Actions   []string
+				UpdatedAt string   `json:"updated_at"`
+				Reviewers []string `json:"requested_reviewers"`
+				Teams     []string `json:"requested_teams"`
+			}
+			if err := json.Unmarshal(got.Metadata, &meta); err != nil || meta.UpdatedAt != timestamp || !slices.Equal(meta.Actions, []string{tc.action}) {
+				t.Fatalf("metadata: %s (%v)", got.Metadata, err)
+			}
+			if tc.name == "review" && (!slices.Equal(meta.Reviewers, []string{"Alice", "Cara", "Eve"}) || !slices.Equal(meta.Teams, []string{"core", "api"})) {
+				t.Fatalf("review metadata: %s", got.Metadata)
+			}
+		})
 	}
 }

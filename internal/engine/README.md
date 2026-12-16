@@ -21,12 +21,16 @@ after its owner has joined. Removing an owner also removes their agents and
 those agents' notifications for that channel. Reading with `read` neither
 advances the read cursor nor acknowledges notifications.
 
-The webhook receiver uses `PublishGitHub` for the channel selected by the
+The webhook receiver targets the channel selected by the
 server operator. The integration (`i:github`) has no login or membership.
 Only this sender can set `source=github`. Its labels are immutable. GitHub
 text cannot trigger mentions. Subscribers receive normal label transitions.
-Hive commits the message and delivery keys together and expires the delivery
-ID and signed body digest after seven days, independently of message expiry.
+Hive commits delivery keys together with the message or pending review.
+The delivery ID and signed body digest expire after seven days.
+With debounce enabled, the worker commits publication, queue removal,
+label notifications and the version fingerprint together. The next
+deadline comes from SQLite, including after a restart. The worker checks
+the active route before publishing and drops stale destinations.
 
 Event pages replay only the current participant’s notifications of one kind
 in insertion order, including acknowledged notifications. Event cursors
