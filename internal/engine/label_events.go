@@ -60,7 +60,7 @@ func matchesLabels(labels map[string]string, groups map[string][]string) bool {
 	return true
 }
 
-// Only transitions into the filter trigger a signal. Recheck the live root
+// Only transitions into the filter trigger a signal. Recheck the live message
 // before delivery, so an offline listener skips work that has since moved on.
 func (c *command) labelEvents(r api.Request, after int64, limit int, cursor func(int64) string) (out api.Result, err error) {
 	groups, err := filterGroups(r.LabelFilters)

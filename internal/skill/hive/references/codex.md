@@ -41,7 +41,7 @@ to run `hive doctor codex` in their terminal and review the permission offer
 in `hive install codex`. Never grant yourself approval. A DNS failure inside
 a sandbox does not establish that the user's shell or MCP server is offline.
 
-## Watch thread labels in hive codex
+## Watch message labels in hive codex
 
 With explicit approval, join the channel and call `hive_listen` with
 `{"channel":"#engineering","label_filters":["type=bug","status=open"]}`.
@@ -49,9 +49,9 @@ Use the requested channel and filters. Check the returned channel ID,
 filters and listening flag. The same filter is idempotent. Omitting
 `label_filters` starts a separate mention listener.
 
-Label signals carry root IDs. For each, call `hive_read` with `channel`,
-`thread` and the authorized `label_filters`. Skip stale matches and repeated
-work. Never acknowledge root or event IDs. The 15-second cooldown and
+Label signals carry message IDs. For each, use `hive_read` to verify the
+exact ID in the authorized channel with the requested `label_filters`.
+Skip stale matches and repeated work. Never acknowledge message or event IDs. The 15-second cooldown and
 10 attempts per rolling hour apply across all listeners in this thread.
 Listening does not authorize edits. Automatic messaging approvals do not
 cover `hive_label`.

@@ -20,8 +20,8 @@ func (a *app) eventsCommand() *cobra.Command {
 	var filters []string
 	var maxEvents int
 	cmd := &cobra.Command{
-		Use: "events", Short: "Stream new mentions or thread label matches as newline-delimited JSON", Args: cobra.NoArgs,
-		Long: "Follow future mentions without reading or acknowledging them. With --label, follow threads " +
+		Use: "events", Short: "Stream new mentions or message label matches as newline-delimited JSON", Args: cobra.NoArgs,
+		Long: "Follow future mentions without reading or acknowledging them. With --label, follow messages " +
 			"that start matching the filters in one joined channel instead. The cursor lasts for this process only.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !follow {
@@ -62,7 +62,7 @@ func (a *app) eventsCommand() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&follow, "follow", false, "Listen until interrupted")
 	cmd.Flags().StringVar(&channel, "channel", "", "Follow one joined channel by name or ID (required with --label)")
-	cmd.Flags().StringArrayVar(&filters, "label", nil, "Match a root label by key or key=value (OR within a key, AND across keys)")
+	cmd.Flags().StringArrayVar(&filters, "label", nil, "Match a message label by key or key=value (OR within a key, AND across keys)")
 	cmd.Flags().IntVar(&maxEvents, "max-events", 0, "Stop after this many signals (0 for unlimited)")
 	return cmd
 }

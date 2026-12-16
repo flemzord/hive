@@ -34,8 +34,13 @@ func page(n int) (int, error) {
 	return n, nil
 }
 
+// Keep only the target ID in storage. A quote is available even when the
+// target is outside the current page, and disappears when it expires.
+const quoteColumns = "q.author,substr(q.body,1,240)"
+const quoteJoin = " LEFT JOIN messages q ON q.id=m.parent AND q.conversation=m.conversation"
 const messageColumns = `m.id,m.conversation,m.author,m.parent,m.body,m.metadata,m.created,
- CASE WHEN m.parent=0 THEN (SELECT json_group_object(key,value) FROM thread_labels WHERE root=m.id) ELSE '{}' END`
+ (SELECT json_group_object(key,value) FROM thread_labels WHERE root=m.id),` + quoteColumns
+const selectMessages = "SELECT " + messageColumns + " FROM messages m" + quoteJoin
 
 type storedLabels map[string]string
 
@@ -53,18 +58,22 @@ func (l *storedLabels) Scan(value any) error {
 
 type storedMessage struct {
 	api.Message
-	id, parent, created int64
-	metadata            []byte
+	id, parent, created    int64
+	metadata               []byte
+	quoteAuthor, quoteText sql.NullString
 }
 
 func (m *storedMessage) columns() []any {
-	return []any{&m.id, &m.ChannelID, &m.AuthorID, &m.parent, &m.Text, &m.metadata, &m.created, (*storedLabels)(&m.Labels)}
+	return []any{&m.id, &m.ChannelID, &m.AuthorID, &m.parent, &m.Text, &m.metadata, &m.created, (*storedLabels)(&m.Labels), &m.quoteAuthor, &m.quoteText}
 }
 func (m storedMessage) value() api.Message {
 	v := m.Message
 	v.ID = number(m.id)
 	if m.parent != 0 {
-		v.Thread = number(m.parent)
+		v.ReplyTo = number(m.parent)
+		if m.quoteAuthor.Valid {
+			v.Quote = &api.Quote{AuthorID: m.quoteAuthor.String, Text: m.quoteText.String}
+		}
 	}
 	v.CreatedAt = time.UnixMilli(m.created).UTC().Format(time.RFC3339Nano)
 	v.Metadata = json.RawMessage(m.metadata)
@@ -79,7 +88,7 @@ func (c *command) read(ch conversation, r api.Request) ([]api.Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	q := "SELECT " + messageColumns + " FROM messages m WHERE m.conversation=?"
+	q := selectMessages + " WHERE m.conversation=?"
 	args := []any{ch.v.ID}
 	if len(r.LabelFilters) > 0 {
 		filter, params, err := labelFilter(r.LabelFilters)
@@ -89,15 +98,7 @@ func (c *command) read(ch conversation, r api.Request) ([]api.Message, error) {
 		q += filter
 		args = append(args, params...)
 	}
-	if r.Thread != "" {
-		v, err := bound(r.Thread)
-		if err != nil || v == 0 {
-			return nil, invalid("invalid thread id")
-		}
-		q += " AND (m.parent=? OR m.id=?)"
-		args = append(args, v, v)
-	}
-	for _, filter := range []struct{ s, sql string }{{r.After, " AND m.id>?"}, {r.Before, " AND m.id<?"}} {
+	for _, filter := range []struct{ s, sql string }{{r.Message, " AND m.id=?"}, {r.After, " AND m.id>?"}, {r.Before, " AND m.id<?"}} {
 		if filter.s != "" {
 			id, err := bound(filter.s)
 			if err != nil {
@@ -182,24 +183,19 @@ func (c *command) send(ch conversation, r api.Request) (api.Message, error) {
 	}
 	var parent int64
 	var err error
-	if r.Thread != "" {
-		if len(r.Labels) > 0 {
-			return zero, invalid("labels belong to the thread root")
+	var quote *api.Quote
+	if r.ReplyTo != "" {
+		parent, err = bound(r.ReplyTo)
+		if err != nil || parent == 0 {
+			return zero, invalid("invalid reply target")
 		}
-		parent, err = bound(r.Thread)
-		if err != nil {
-			return zero, err
-		}
-		var root int64
-		err = c.row("SELECT parent FROM messages WHERE conversation=? AND id=?", ch.v.ID, parent).Scan(&root)
+		quote = &api.Quote{}
+		err = c.row("SELECT "+quoteColumns+" FROM messages q WHERE q.conversation=? AND q.id=?", ch.v.ID, parent).Scan(&quote.AuthorID, &quote.Text)
 		if errors.Is(err, sql.ErrNoRows) {
-			return zero, fail("not_found", "thread root not found")
+			return zero, fail("not_found", "reply target not found")
 		}
 		if err != nil {
 			return zero, err
-		}
-		if root != 0 {
-			return zero, invalid("replies must reference a thread root")
 		}
 	}
 	result, err := c.tx.ExecContext(c.ctx, "INSERT INTO messages(conversation,parent,author,body,metadata,created) VALUES(?,?,?,?,?,?)", ch.v.ID, parent, c.actor.id, r.Text, []byte(metadata), c.now.UnixMilli())
@@ -210,7 +206,7 @@ func (c *command) send(ch conversation, r api.Request) (api.Message, error) {
 	if err != nil {
 		return zero, err
 	}
-	msg := api.Message{ID: number(id), ChannelID: ch.v.ID, AuthorID: c.actor.id, Thread: r.Thread, Text: r.Text, Metadata: metadata, CreatedAt: c.now.Truncate(time.Millisecond).Format(time.RFC3339Nano)}
+	msg := api.Message{ID: number(id), ChannelID: ch.v.ID, AuthorID: c.actor.id, ReplyTo: r.ReplyTo, Quote: quote, Text: r.Text, Metadata: metadata, CreatedAt: c.now.Truncate(time.Millisecond).Format(time.RFC3339Nano)}
 	var days int
 	if ch.v.RetentionDays != nil {
 		days = *ch.v.RetentionDays
@@ -225,32 +221,12 @@ func (c *command) send(ch conversation, r api.Request) (api.Message, error) {
 			return zero, err
 		}
 	}
-	if err = c.notify(ch, msg, parent, id); err != nil {
+	if err = c.notify(ch, msg, id); err != nil {
 		return zero, err
 	}
 	return msg, nil
 }
-func (c *command) notify(ch conversation, msg api.Message, parent, id int64) error {
-	involved := map[string]bool{}
-	if parent != 0 {
-		rows, err := c.rows("SELECT DISTINCT author FROM messages WHERE conversation=? AND (id=? OR parent=?)", ch.v.ID, parent, parent)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var author string
-			if err = rows.Scan(&author); err != nil {
-				rows.Close()
-				return err
-			}
-			involved[author] = true
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-	}
+func (c *command) notify(ch conversation, msg api.Message, id int64) error {
 	tagged := mentions(msg.Text)
 	for pid, m := range ch.roster {
 		if pid == c.actor.id || m.level == "none" {
@@ -266,7 +242,7 @@ func (c *command) notify(ch conversation, msg api.Message, parent, id int64) err
 			kind = "mention"
 		case m.level == "mentions":
 			continue
-		case involved[pid]:
+		case msg.Quote != nil && msg.Quote.AuthorID == pid:
 			kind = "reply"
 		case m.level == "all":
 			kind = "message"
@@ -286,7 +262,7 @@ const notificationAccess = `(ch.kind='public' OR (ch.kind='private' AND (?='' OR
    SELECT 1 FROM members own WHERE own.conversation=ch.id AND own.participant=?))))`
 
 const visibleNotifications = ` FROM notifications n
- JOIN messages m ON m.id=n.message
+ JOIN messages m ON m.id=n.message` + quoteJoin + `
  JOIN members b ON b.participant=n.participant AND b.conversation=m.conversation
  JOIN conversations ch ON ch.id=m.conversation
  WHERE n.participant=? AND ` + notificationAccess

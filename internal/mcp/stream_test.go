@@ -80,7 +80,7 @@ func TestStreamTransport(t *testing.T) {
 	send("a", "events/stream", map[string]any{"name": "hive.mention", "arguments": map[string]string{"channelId": "c:1"}, "cursor": "old", "maxAgeMs": 100, "heartbeatMs": 1})
 	expect("notifications/events/active", `"cursor":"old"`, `"truncated":true`, `"heartbeatMs":1000`, `"io.modelcontextprotocol/subscriptionId":"a"`)
 	expect("notifications/events/event", `"cursor":"current"`, `"eventId":"11"`)
-	send(float64(2), "events/stream", map[string]any{"name": "hive.thread_reply", "arguments": map[string]string{"channelId": "c:1"}, "heartbeatMs": 1000})
+	send(float64(2), "events/stream", map[string]any{"name": "hive.reply", "arguments": map[string]string{"channelId": "c:1"}, "heartbeatMs": 1000})
 	expect("notifications/events/active", `"io.modelcontextprotocol/subscriptionId":2`)
 	send("labels", "events/stream", map[string]any{"name": "hive.label_match", "arguments": map[string]any{"channelId": "c:1", "labelFilters": []string{"type=bug"}}, "cursor": "old"})
 	expect("notifications/events/active", `"cursor":"old"`, `"io.modelcontextprotocol/subscriptionId":"labels"`)

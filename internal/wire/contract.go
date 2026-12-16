@@ -29,7 +29,7 @@ func EncodeRequest(q api.Request) *pb.Request {
 		Labels: q.Labels, LabelFilters: q.LabelFilters, Unset: q.Unset, IfLabels: q.IfLabels, IfUnset: q.IfUnset,
 		Channel: q.Channel, Name: q.Name, Private: q.Private,
 		Target: q.Target, Role: q.Role, Text: q.Text,
-		Metadata: q.Metadata, Thread: q.Thread, Message: q.Message, Notification: q.Notification,
+		Metadata: q.Metadata, ReplyTo: q.ReplyTo, Message: q.Message, Notification: q.Notification,
 		Level: q.Level, Status: q.Status, RetentionDays: days[int64](q.RetentionDays),
 		After: q.After, Before: q.Before, Limit: int64(q.Limit), TimeoutMs: int64(q.TimeoutMS), Mentions: q.Mentions,
 	}
@@ -49,7 +49,7 @@ func DecodeRequest(q *pb.Request) api.Request {
 		Labels: q.Labels, LabelFilters: q.LabelFilters, Unset: q.Unset, IfLabels: q.IfLabels, IfUnset: q.IfUnset,
 		Channel: q.Channel, Name: q.Name, Private: q.Private,
 		Target: q.Target, Role: q.Role, Text: q.Text,
-		Metadata: q.Metadata, Thread: q.Thread, Message: q.Message, Notification: q.Notification,
+		Metadata: q.Metadata, ReplyTo: q.ReplyTo, Message: q.Message, Notification: q.Notification,
 		Level: q.Level, Status: q.Status, RetentionDays: days[int](q.RetentionDays),
 		After: q.After, Before: q.Before, Limit: int(q.Limit), TimeoutMS: int(q.TimeoutMs), Mentions: q.Mentions,
 	}
@@ -84,11 +84,19 @@ func decodeChannel(c *pb.Channel) api.Channel {
 }
 
 func encodeMessage(m api.Message) *pb.Message {
-	return &pb.Message{Labels: m.Labels, Id: m.ID, ChannelId: m.ChannelID, AuthorId: m.AuthorID, Thread: m.Thread, Text: m.Text, Metadata: m.Metadata, CreatedAt: m.CreatedAt}
+	var quote *pb.Quote
+	if m.Quote != nil {
+		quote = &pb.Quote{AuthorId: m.Quote.AuthorID, Text: m.Quote.Text}
+	}
+	return &pb.Message{Quote: quote, Labels: m.Labels, Id: m.ID, ChannelId: m.ChannelID, AuthorId: m.AuthorID, ReplyTo: m.ReplyTo, Text: m.Text, Metadata: m.Metadata, CreatedAt: m.CreatedAt}
 }
 
 func decodeMessage(m *pb.Message) api.Message {
-	return api.Message{Labels: m.GetLabels(), ID: m.GetId(), ChannelID: m.GetChannelId(), AuthorID: m.GetAuthorId(), Thread: m.GetThread(), Text: m.GetText(), Metadata: m.GetMetadata(), CreatedAt: m.GetCreatedAt()}
+	var quote *api.Quote
+	if q := m.GetQuote(); q != nil {
+		quote = &api.Quote{AuthorID: q.AuthorId, Text: q.Text}
+	}
+	return api.Message{Quote: quote, Labels: m.GetLabels(), ID: m.GetId(), ChannelID: m.GetChannelId(), AuthorID: m.GetAuthorId(), ReplyTo: m.GetReplyTo(), Text: m.GetText(), Metadata: m.GetMetadata(), CreatedAt: m.GetCreatedAt()}
 }
 
 func EncodeResult(r api.Result) *pb.Result {

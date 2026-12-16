@@ -78,7 +78,7 @@ func do(t *testing.T, c *client.Client, r api.Request) api.Result {
 	return res
 }
 
-func TestSharedThread(t *testing.T) {
+func TestSharedChannelReplies(t *testing.T) {
 	srv := start(t)
 	ch := browser(t, srv.URL, api.Request{Op: "create", Name: "backend"}).Channel
 	a := agent(t, srv.URL, "alice", "code")
@@ -90,12 +90,16 @@ func TestSharedThread(t *testing.T) {
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
-	answer := do(t, b, api.Request{Op: "send", Channel: ch.ID, Thread: question.ID, Text: "OK"}).Message
+	answer := do(t, b, api.Request{Op: "send", Channel: ch.ID, ReplyTo: question.ID, Text: "OK"}).Message
+	wantQuote := api.Quote{AuthorID: question.AuthorID, Text: question.Text}
+	if answer.Quote == nil || *answer.Quote != wantQuote {
+		t.Fatalf("gRPC reply: %+v", answer)
+	}
 	view := browser(t, srv.URL, api.Request{Op: "read", Channel: ch.ID})
-	if len(view.Messages) != 2 || view.Messages[1].ID != answer.ID || string(view.Messages[0].Metadata) != `{"run":9007199254740993}` {
+	if len(view.Messages) != 2 || view.Messages[1].ID != answer.ID || view.Messages[1].Quote == nil || *view.Messages[1].Quote != wantQuote || string(view.Messages[0].Metadata) != `{"run":9007199254740993}` {
 		t.Fatalf("history: %+v", view)
 	}
-	browser(t, srv.URL, api.Request{Op: "send", Channel: ch.ID, Thread: question.ID, Text: "Thanks"})
+	browser(t, srv.URL, api.Request{Op: "send", Channel: ch.ID, ReplyTo: question.ID, Text: "Thanks"})
 	browser(t, srv.URL, api.Request{Op: "mark", Channel: ch.ID, Message: answer.ID})
 	resumed := agent(t, srv.URL, "alice", "code")
 	state := do(t, resumed, api.Request{Op: "state"})

@@ -48,7 +48,6 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS history ON messages(conversation,id);
 CREATE INDEX IF NOT EXISTS expiry ON messages(conversation,created);
-CREATE INDEX IF NOT EXISTS threads ON messages(conversation,parent,id);
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     participant TEXT NOT NULL REFERENCES participants(id),

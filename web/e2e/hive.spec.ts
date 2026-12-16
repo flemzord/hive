@@ -61,7 +61,7 @@ const test = base.extend<{
   },
 });
 
-test("a person and two agents resume the same thread", async ({
+test("a person and two agents exchange quoted replies in one channel", async ({
   workspace: { url, cli },
   page,
 }, info) => {
@@ -93,68 +93,82 @@ test("a person and two agents resume the same thread", async ({
     "--metadata",
     '{"tests":142}',
   ).message!;
-  cli(
+  const answer = cli(
     "bruno",
     "Claude Code",
     "reply",
     "backend",
     question.id,
     "Tests passed. @alice can take it from here.",
-  );
-  const root = page.getByRole("article").filter({ hasText: "migration" });
+  ).message!;
+  const root = page
+    .getByRole("article")
+    .filter({ has: page.locator(".markdown strong") });
   await expect(root.locator(".markdown strong")).toHaveText("migration");
   await expect(root.getByText("for alice")).toBeVisible();
   await root.getByText("JSON metadata").click();
   await expect(root.locator("pre")).toContainText("142");
   await page.screenshot({ path: info.outputPath("channel.png") });
-  await root.getByRole("button", { name: /1 reply/ }).click();
-  await expect(page.getByText("Tests passed.", { exact: false })).toBeVisible();
-  const response = page.getByRole("textbox", { name: "Reply in thread" });
+  const second = page.getByRole("article").nth(1);
+  await expect(second.locator(".quote strong")).toHaveText("Codex");
+  await expect(second.locator(".quote")).toContainText("migration");
+  await second.hover();
+  await second.getByRole("button", { name: "Reply" }).click();
+  const response = page.getByRole("textbox", { name: "Write a reply" });
+  await expect(response).toBeFocused();
   await response.fill("Thanks, I will take it from here.");
   await response.press("Control+Enter");
   await expect(
     page.getByText("Thanks, I will take it from here."),
   ).toBeVisible();
-  expect(cli("alice", "Codex", "inbox").notifications).toHaveLength(2);
+  expect(cli("alice", "Codex", "inbox").notifications).toHaveLength(1);
   await expect
     .poll(() => cli("alice", "", "inbox").notifications ?? [])
     .toEqual([]);
-  await page.screenshot({ path: info.outputPath("thread.png") });
-  await page.getByRole("button", { name: "Close thread" }).click();
+  expect(cli("alice", "", "read", "backend").messages?.at(-1)?.reply_to).toBe(
+    answer.id,
+  );
+  await expect(
+    page.getByRole("article").nth(2).locator(".quote"),
+  ).toContainText("Tests passed");
+  await page.screenshot({ path: info.outputPath("replies.png") });
   await page.getByRole("button", { name: /Inbox/ }).click();
 
   await expect(page.getByText("You’re all caught up")).toBeVisible();
-  expect(cli("alice", "Codex", "inbox").notifications).toHaveLength(2);
+  expect(cli("alice", "Codex", "inbox").notifications).toHaveLength(1);
   expect(errors).toEqual([]);
 });
 
-test("a nonmember can read public threads on mobile", async ({
+test("a nonmember can read public replies on mobile", async ({
   workspace: { url, cli },
   page,
 }, info) => {
   const channel = cli("bruno", "", "channels", "create", "updates").channel!;
-  cli("bruno", "", "send", channel.id, "Is your report ready?");
+  const source = cli(
+    "bruno",
+    "",
+    "send",
+    channel.id,
+    "Is your report ready?",
+  ).message!;
+  cli("bruno", "", "reply", channel.id, source.id, "Yes, sending it now.");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url);
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("button", { name: /updates/ }).click();
   await expect(page).toHaveURL(new URL(`#/channel/${channel.id}`, url).href);
   await page.reload();
-  await expect(page.getByText("Is your report ready?")).toBeVisible();
+  await expect(
+    page.locator(".markdown").getByText("Is your report ready?"),
+  ).toBeVisible();
   await expect(
     page.getByRole("textbox", { name: "Write a message" }),
   ).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,
   );
-  await page.getByRole("button", { name: "View thread" }).click();
-  await expect(page.getByText("Thread", { exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("textbox", { name: "Reply in thread" }),
-  ).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    390,
-  );
+  await expect(page.locator(".quote")).toContainText("Is your report ready?");
+  await expect(page.getByRole("button", { name: "Reply" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("mobile.png") });
 });
 
@@ -250,7 +264,7 @@ test("a channel admin invites an owner and agent, then changes retention", async
     .toBeUndefined();
 });
 
-test("shared links restore a conversation and its thread", async ({
+test("shared links restore a channel and a specific message", async ({
   workspace: { url, cli },
   page,
   context,
@@ -266,25 +280,29 @@ test("shared links restore a conversation and its thread", async ({
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(url);
   const channelURL = new URL(`#/channel/${channel.id}`, url).href;
-  const threadURL = `${channelURL}/thread/${root.id}`;
+  const messageURL = `${channelURL}/message/${root.id}`;
   await expect(page).toHaveURL(channelURL);
-  await page.getByText("Reply in thread").click();
-  await expect(page).toHaveURL(threadURL);
   await page.getByLabel("Copy conversation link").click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(channelURL);
-  await page.getByLabel("Copy thread link").click();
+  await page.getByRole("article").hover();
+  await page.getByLabel("Copy message link").click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(threadURL);
+    .toBe(messageURL);
+  await page.goto(messageURL);
   await page.reload();
-  await expect(page.locator(".thread")).toContainText("Review this change");
+  await expect(page.locator(".active-message")).toContainText(
+    "Review this change",
+  );
   await page.goBack();
-  await expect(page.locator(".thread")).toHaveCount(0);
+  await expect(page.locator(".active-message")).toHaveCount(0);
   await expect(page).toHaveURL(channelURL);
   await page.goForward();
-  await expect(page.locator(".thread")).toContainText("Review this change");
+  await expect(page.locator(".active-message")).toContainText(
+    "Review this change",
+  );
 });
 
 test("a private link does not grant access or open another conversation", async ({
@@ -302,7 +320,7 @@ test("a private link does not grant access or open another conversation", async 
   ).channel!;
   const root = cli("bruno", "", "send", channel.id, "Private update").message!;
   await page.goto(
-    new URL(`#/channel/${channel.id}/thread/${root.id}`, url).href,
+    new URL(`#/channel/${channel.id}/message/${root.id}`, url).href,
   );
   await expect(page.getByRole("alert")).toContainText("unavailable");
   await expect(page.getByText("Private update")).toHaveCount(0);
@@ -316,7 +334,42 @@ test("a private link does not grant access or open another conversation", async 
   ).toBeVisible();
 });
 
-test("threads share the desktop workspace and preserve the channel on smaller screens", async ({
+test("message actions work with hover, keyboard and narrow screens without shifting messages", async ({
+  workspace: { url, cli },
+  page,
+}) => {
+  cli("alice", "", "channels", "create", "incident");
+  cli("alice", "", "send", "incident", "Check latency");
+  cli("alice", "", "send", "incident", "Back to normal");
+  await page.goto(url);
+  const rows = page.getByRole("article");
+  const actions = rows.first().locator(".message-actions");
+  await expect(actions).toHaveCSS("opacity", "0");
+  const position = await rows.last().boundingBox();
+  await rows.first().hover();
+  await expect(actions).toHaveCSS("opacity", "1");
+  await expect(rows.last().boundingBox()).resolves.toEqual(position);
+  await page.mouse.move(0, 0);
+  await expect(actions).toHaveCSS("opacity", "0");
+  await rows.first().locator("summary").first().focus();
+  await page.keyboard.press("Tab");
+  await expect(actions.getByRole("button", { name: "Reply" })).toBeFocused();
+  await expect(actions).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Write a reply")).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(rows.last().locator(".message-actions")).toHaveCSS(
+    "opacity",
+    "1",
+  );
+  expect(
+    await page
+      .locator(".topbar p")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+});
+
+test("reply previews preserve the draft and scroll position across screen sizes", async ({
   workspace: { url, cli },
   page,
 }) => {
@@ -330,14 +383,11 @@ test("threads share the desktop workspace and preserve the channel on smaller sc
   const channel = page.locator(".conversation");
   const history = channel.locator(".history");
   const draft = channel.getByRole("textbox", { name: "Write a message" });
-  const reply = channel
+  const row = channel
     .getByRole("article")
-    .filter({ hasText: "Verified partition 10." })
-    .getByRole("button", { name: "Reply in thread" });
-  const thread = page.locator(".thread");
-  const close = thread.getByRole("button", { name: "Close thread" });
-  const header = page.locator(".topbar");
-  const threadHeader = thread.locator(".panel-head");
+    .filter({ hasText: "Verified partition 10." });
+  const reply = row.getByRole("button", { name: "Reply" });
+  const close = page.getByLabel("Cancel reply");
 
   await expect(reply).toBeVisible();
   await expect(page.getByText("Reviewer", { exact: true })).toBeHidden();
@@ -350,37 +400,27 @@ test("threads share the desktop workspace and preserve the channel on smaller sc
   await draft.fill("One\nTwo\nThree\nFour");
   expect((await draft.boundingBox())!.height).toBeGreaterThan(initialHeight);
   await draft.fill("Next partition to inspect");
-  await reply.click();
-  await expect(thread).toHaveCSS("width", "440px");
-  await expect(draft).toBeVisible();
-  await expect(threadHeader).toBeVisible();
-  const channelBar = (await header.boundingBox())!;
-  expect(channelBar.height).toBe(56);
-  expect(await threadHeader.boundingBox()).toMatchObject({
-    y: channelBar.y,
-    height: channelBar.height,
-  });
-  await close.click();
-
-  for (const width of [1119, 390]) {
+  for (const width of [1120, 1119, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await reply.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const offset = await history.evaluate((el) => el.scrollTop);
     expect(offset).toBeGreaterThan(0);
+    await row.hover();
     await reply.click();
-    await expect(threadHeader).toBeVisible();
-    await expect(header).toBeHidden();
-    await expect(threadHeader).toHaveCSS("height", "56px");
-    await expect(threadHeader).toContainText("migration");
-    await expect(channel).toBeHidden();
-    await expect(thread).toContainText("Verified partition 10.");
+    await expect(page.getByLabel("Write a reply")).toHaveValue(
+      "Next partition to inspect",
+    );
+    await expect(page.locator(".reply-preview")).toContainText(
+      "Verified partition 10.",
+    );
+    await expect(history).toBeVisible();
     await close.click();
     await expect(draft).toHaveValue("Next partition to inspect");
     await expect(history).toHaveJSProperty("scrollTop", offset);
   }
 });
 
-test("visible messages sync across tabs without clearing a closed thread or another channel", async ({
+test("visible messages sync across tabs including replies without clearing another channel", async ({
   workspace: { url, cli },
   page,
   context,
@@ -395,7 +435,7 @@ test("visible messages sync across tabs without clearing a closed thread or anot
     team.id,
     "@alice please review",
   ).message!;
-  cli("bruno", "", "reply", team.id, root.id, "@alice thread only");
+  cli("bruno", "", "reply", team.id, root.id, "@alice reply here");
   cli("bruno", "", "send", other.id, "@alice separate channel");
   const inbox = await context.newPage();
   await inbox.goto(new URL("#/inbox", url).href);
@@ -404,21 +444,21 @@ test("visible messages sync across tabs without clearing a closed thread or anot
     inbox.locator(".channel-button").filter({ hasText: "team" }).locator("b"),
   ).toHaveText("2");
   await page.goto(new URL(`#/channel/${team.id}`, url).href);
-  await expect(page.getByText(/please review/)).toBeVisible();
+  await expect(
+    page.locator(".markdown").getByText(/please review/),
+  ).toBeVisible();
   await expect(inbox.getByText(/please review/)).toHaveCount(0);
   await expect(
     inbox.locator(".channel-button").filter({ hasText: "team" }).locator("b"),
   ).toHaveCount(0);
-  await expect(inbox.getByText(/thread only/)).toBeVisible();
-  await page.getByRole("button", { name: "1 reply" }).click();
-  await expect(page.getByText(/thread only/)).toBeVisible();
-  await expect(inbox.getByText(/thread only/)).toHaveCount(0);
+  await expect(page.getByText(/reply here/)).toBeVisible();
+  await expect(inbox.getByText(/reply here/)).toHaveCount(0);
   await expect(inbox.getByText(/separate channel/)).toBeVisible();
   expect(
     cli("alice", "", "inbox").notifications?.map((n) => n.message.channel_id),
   ).toEqual([other.id]);
   await page.reload();
-  await expect(page.getByText(/thread only/)).toBeVisible();
+  await expect(page.getByText(/reply here/)).toBeVisible();
   await expect(page.locator(".channel-button.active b")).toHaveCount(0);
   await inbox.getByRole("button", { name: "Acknowledge notification" }).click();
   await expect(inbox.getByText("You’re all caught up")).toBeVisible();
@@ -472,7 +512,7 @@ test("a hidden tab and a scrolled-up channel leave incoming messages pending", a
   await expect(page.locator(".channel-button.active b")).toHaveCount(0);
 });
 
-test("marking a channel read clears its closed threads but keeps the agent inbox", async ({
+test("marking a channel read clears its replies but keeps the agent inbox", async ({
   workspace: { url, cli },
   page,
 }) => {
@@ -483,9 +523,7 @@ test("marking a channel read clears its closed threads but keeps the agent inbox
   cli("bruno", "", "reply", team.id, root.id, "@alice @review verify");
   await page.goto(new URL(`#/channel/${team.id}`, url).href);
   await page.getByRole("button", { name: "Channel settings" }).click();
-  await page
-    .getByRole("button", { name: "Mark channel and threads as read" })
-    .click();
+  await page.getByRole("button", { name: "Mark channel as read" }).click();
   await expect
     .poll(() => cli("alice", "", "inbox").notifications ?? [])
     .toEqual([]);
@@ -528,7 +566,7 @@ test("mention listeners appear and disappear without a page reload", async ({
   await expect(members.getByText("Reviewer", { exact: true })).toBeVisible();
 });
 
-test("labels follow thread links, retain history and keep hidden notifications unread", async ({
+test("labels follow channel links, retain history and keep hidden notifications unread", async ({
   workspace: { url, cli },
   page,
 }) => {
@@ -558,15 +596,18 @@ test("labels follow thread links, retain history and keep hidden notifications u
     )
     .toEqual(["@alice unrelated"]);
   expect(cli("alice", "", "read", ch.id).channel?.unread).toBe(2);
-  await root.getByText("Reply in thread").click();
-  await expect(page.locator(".thread")).toBeVisible();
-  await page.getByLabel("Close thread").click();
+  await root.hover();
+  await root.getByText("Reply").click();
+  await expect(page.locator(".reply-preview")).toBeVisible();
+  await page.getByLabel("Cancel reply").click();
   await expect(page).toHaveURL(shared);
+  await root.hover();
   await root.getByRole("button", { name: "Labels" }).click();
   await page.getByLabel("Label value 1").fill("done");
   await page.getByRole("button", { name: "Save labels" }).click();
   await expect(root).toHaveCount(0);
   await page.getByText("Clear filters").click();
+  await root.hover();
   await root.getByRole("button", { name: "Labels" }).click();
   await page.getByText("Label history").click();
   await expect(page.getByRole("dialog")).toContainText("open → done");
@@ -575,7 +616,7 @@ test("labels follow thread links, retain history and keep hidden notifications u
   await expect(root.locator(".label-chip")).toHaveCount(0);
 });
 
-test("label watches show their filters and emit only a matching root", async ({
+test("label watches show their filters and emit only a matching message", async ({
   workspace: { url, cli },
   page,
 }) => {
@@ -648,7 +689,7 @@ test("label watches show their filters and emit only a matching root", async ({
   }
 });
 
-test("follows system color changes without losing the open thread or draft", async ({
+test("follows system color changes without losing the quote or draft", async ({
   workspace: { url, cli },
   page,
 }, info) => {
@@ -666,24 +707,20 @@ test("follows system color changes without losing the open thread or draft", asy
   cli("alice", "", "reply", "backend", root.id, "Thanks @codex, checking now.");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto(url);
-  await page.getByRole("button", { name: /1 reply/ }).click();
-  const draft = page.getByRole("textbox", { name: "Reply in thread" });
+  await page.getByRole("article").first().hover();
+  await page.getByRole("button", { name: "Reply" }).first().click();
+  const draft = page.getByRole("textbox", { name: "Write a reply" });
   await draft.fill("The migration is ready.");
-  const thread = page.locator(".thread");
   const channel = page.locator(".conversation");
-  const dark = await thread.evaluate(
-    (el) => getComputedStyle(el).backgroundColor,
-  );
-  await expect(channel).toHaveCSS("background-color", dark);
-  await expect(thread).toHaveCSS("background-color", "rgb(28, 32, 42)");
-  await page.screenshot({ path: info.outputPath("dark-thread.png") });
+  await expect(channel).toHaveCSS("background-color", "rgb(28, 32, 42)");
+  await page.screenshot({ path: info.outputPath("dark-reply.png") });
   await page.emulateMedia({ colorScheme: "light" });
-  await expect(thread).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(channel).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(thread).toHaveCSS("background-color", dark);
+  await expect(channel).toHaveCSS("background-color", "rgb(28, 32, 42)");
   await expect(draft).toHaveValue("The migration is ready.");
-  await page.getByRole("button", { name: "Close thread" }).click();
+  await expect(page.locator(".reply-preview")).toContainText("migration");
+  await page.getByLabel("Cancel reply").click();
   await page.getByRole("button", { name: "Members", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCSS(
     "background-color",

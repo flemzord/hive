@@ -31,7 +31,7 @@
   --notice: #fff3ec;
   --notice-ink: #924b34;
   --highlight: #eeeffc;
-  --active-thread: #f5f6fb;
+  --active-message: #f5f6fb;
   --on-accent: #fff;
   --accent-hover: #383b93;
   --muted: #606a7b;
@@ -67,7 +67,7 @@
   --notice: #432d25;
   --notice-ink: #ffc09e;
   --highlight: #34365d;
-  --active-thread: #272c41;
+  --active-message: #272c41;
   --accent: #b6b7ff;
   --on-accent: #191b37;
   --accent-hover: #cacaff;
@@ -184,7 +184,6 @@ kbd {
 .workspace strong {
   font-size: 18px;
   line-height: 1.15;
-  letter-spacing: -0.035em;
   display: block;
 }
 .side-scroll {
@@ -554,13 +553,15 @@ kbd {
 .message {
   display: flex;
   gap: 12px;
-  padding: 12px 0;
+  padding: 8px 0;
 }
 .message-body {
+  position: relative;
   min-width: 0;
   flex: 1;
 }
 .message-head {
+  line-height: 20px;
   display: flex;
   gap: 8px;
   align-items: baseline;
@@ -590,7 +591,6 @@ kbd {
   margin-left: 4px;
 }
 .message-head time {
-  margin-left: auto;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -607,8 +607,8 @@ kbd {
   display: block;
   margin-top: 4px;
 }
-.message.active-root {
-  background: var(--active-thread);
+.message.active-message {
+  background: var(--active-message);
   box-shadow: inset 2px 0 var(--accent);
   margin-inline: -12px;
   padding-inline: 12px;
@@ -621,11 +621,11 @@ kbd {
   color: var(--body);
   font-size: 14px;
   overflow-x: auto;
-  line-height: 1.6;
+  line-height: 22px;
   overflow-wrap: anywhere;
 }
 .markdown p {
-  margin: 4px 0;
+  margin: 4px 0 0;
 }
 .markdown pre {
   background: var(--code);
@@ -641,12 +641,6 @@ kbd {
   border-left: 3px solid var(--control-line);
   padding-left: 12px;
   color: var(--muted);
-}
-.message-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 4px;
 }
 .text-button {
   border: 0;
@@ -716,82 +710,96 @@ kbd {
   color: var(--muted);
   flex: 1;
 }
-.thread {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--surface);
-  width: 100%;
-}
-.panel-head {
-  flex: none;
-  height: 56px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line);
+.message-actions {
   display: flex;
   align-items: center;
   gap: 4px;
+  margin-left: -8px;
 }
-.thread-title {
+.message-actions .text-button,
+.message-actions .icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.message-actions button:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--highlight);
+  text-decoration: none;
+}
+
+/* Keep controls in the tab order without reserving a row on desktop. */
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .message-head {
+    padding-right: 192px;
+  }
+  .message-actions {
+    position: absolute;
+    top: -6px;
+    right: 0;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .message:is(:hover, :focus-within) .message-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .message-actions button:is(.text-button, .icon-button) {
+    height: 32px;
+    min-width: 32px;
+  }
+}
+.quote-link {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  text-decoration: none;
+  border-radius: 4px;
+}
+.quote-link:is(:hover, :focus-visible) .quote {
+  background: var(--highlight);
+  border-color: var(--accent);
+}
+.quote {
+  margin: 4px 0 0;
+  padding: 2px 8px;
+  max-width: 80ch;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: 0 4px 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.quote strong {
+  color: var(--secondary);
+  font-weight: 500;
+  margin-right: 8px;
+}
+.reply-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 0 12px;
+}
+.reply-preview .quote {
   flex: 1;
   min-width: 0;
-}
-.reply-count {
-  margin-left: 8px;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.thread-title .thread-channel {
-  display: block;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 12px;
-  margin-top: 2px;
-}
-.thread .history {
-  padding: 12px 20px;
-}
-.thread .history > .message:first-child:not(:last-child) {
-  padding-bottom: 16px;
-  margin-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-}
-.thread .composer-wrap {
-  padding: 8px 16px 16px;
-}
-@media (min-width: 1120px) {
-  .main.thread-open {
-    --thread-width: 440px;
-    padding-right: var(--thread-width);
-  }
-  .thread {
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: var(--thread-width);
-    border-left: 1px solid var(--line);
-  }
-  .thread-title .thread-channel,
-  .thread-close .back-icon {
-    display: none;
-  }
-}
-@media (width < 1120px) {
-  .thread-open .topbar,
-  .thread-close .close-icon {
-    display: none;
-  }
-  /* Preserve the channel's scroll position and draft behind the thread. */
-  .thread-open .conversation {
-    position: absolute;
-    inset: 56px 0 0;
-    visibility: hidden;
-  }
-  .thread-close {
-    order: -1;
-  }
+  max-width: none;
+  background: var(--subtle);
+  padding-block: 4px;
 }
 .page {
   overflow: auto;
@@ -969,7 +977,11 @@ kbd {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  button {
+  .message-actions {
+    transition: opacity 120ms ease-out;
+  }
+  button,
+  .quote-link .quote {
     transition:
       background-color 120ms ease-out,
       color 120ms ease-out,
@@ -982,6 +994,9 @@ kbd {
   margin-left: auto;
 }
 @media (max-width: 760px) {
+  .message {
+    padding-block: 4px;
+  }
   .quick-open,
   .nav-button,
   .channel-button,
@@ -1064,7 +1079,6 @@ kbd {
 .welcome h2 {
   margin: 20px 0 8px;
   font-size: clamp(23px, 3vw, 30px);
-  letter-spacing: -0.04em;
   line-height: 1.25;
 }
 .welcome p {
@@ -1138,6 +1152,7 @@ kbd {
   .composer-bar .button {
     margin-left: auto;
   }
+  .topbar .channel-word,
   .topbar .presence-count {
     display: none;
   }

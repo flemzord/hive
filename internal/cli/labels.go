@@ -31,8 +31,8 @@ func (a *app) labelCommand() *cobra.Command {
 	var history bool
 	var unset, conditions, ifUnset []string
 	cmd := &cobra.Command{
-		Use:   "label <channel> <root-id> [key=value ...]",
-		Short: "Change thread labels atomically or inspect their history",
+		Use:   "label <channel> <message-id> [key=value ...]",
+		Short: "Change message labels atomically or inspect their history",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := api.Request{Op: "label", Channel: channelID(args[0]), Message: args[1]}

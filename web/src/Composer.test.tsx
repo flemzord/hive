@@ -19,6 +19,8 @@ it("prevents duplicate sends and keeps edits made during the request", async () 
   );
   render(() => (
     <Composer
+      cancelReply={() => {}}
+      person={() => undefined}
       channelId="c"
       channelName="backend"
       busy={false}
@@ -38,6 +40,8 @@ it("prevents duplicate sends and keeps edits made during the request", async () 
 it("completes a mention with the keyboard without losing surrounding text", () => {
   render(() => (
     <Composer
+      cancelReply={() => {}}
+      person={() => undefined}
       channelId="c"
       channelName="backend"
       busy={false}
@@ -64,6 +68,8 @@ it("completes a mention with the keyboard without losing surrounding text", () =
 it("offers group mentions from the button and lets users select them", () => {
   render(() => (
     <Composer
+      cancelReply={() => {}}
+      person={() => undefined}
       channelId="c"
       channelName="backend"
       busy={false}
@@ -81,6 +87,8 @@ it("offers group mentions from the button and lets users select them", () => {
 it("navigates suggestions and closes the list with Escape", () => {
   render(() => (
     <Composer
+      cancelReply={() => {}}
+      person={() => undefined}
       channelId="c"
       channelName="backend"
       busy={false}
@@ -112,6 +120,8 @@ it("keeps the selected mention tied to the same person when the roster changes",
   const [roster, update] = createSignal([person("alice"), person("bruno")]);
   render(() => (
     <Composer
+      cancelReply={() => {}}
+      person={() => undefined}
       channelId="c"
       channelName="backend"
       busy={false}
@@ -146,6 +156,8 @@ it("ranks listeners first unless a handle matches exactly and updates on disconn
   const [listeners, setListeners] = createSignal(new Set(["codex-2"]));
   render(() => (
     <Composer
+      cancelReply={() => {}}
+      person={() => undefined}
       channelId="c"
       channelName="backend"
       busy={false}

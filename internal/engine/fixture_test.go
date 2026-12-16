@@ -85,7 +85,7 @@ func (p participant) denyPost(c string) {
 	p.deny(api.Request{Op: "send", Channel: c, Text: "forbidden"})
 }
 func (p participant) post(c, parent, body string) string {
-	return p.do(api.Request{Op: "send", Channel: c, Thread: parent, Text: body}).Message.ID
+	return p.do(api.Request{Op: "send", Channel: c, ReplyTo: parent, Text: body}).Message.ID
 }
 func (p participant) inbox() []api.Notification { return p.do(api.Request{Op: "inbox"}).Notifications }
 func (p participant) pending() int              { return len(p.inbox()) }

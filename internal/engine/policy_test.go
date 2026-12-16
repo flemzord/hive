@@ -4,13 +4,42 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/flemzord/hive/internal/api"
 )
 
-func TestExpiryKeepsSurvivingThreadReachable(t *testing.T) {
+func TestQuoteAndDirectReplyNotifications(t *testing.T) {
+	f := fixture(t)
+	alice, bruno, cara := f.human("alice"), f.human("bruno"), f.human("cara")
+	ch := alice.channel("incident", false)
+	bruno.join(ch)
+	cara.join(ch)
+	preview := strings.Repeat("💡", 240)
+	first := alice.post(ch, "", preview+"more")
+	second := bruno.do(api.Request{Op: "send", Channel: ch, ReplyTo: first, Text: "second"}).Message
+	if second.ReplyTo != first || second.Quote == nil || *second.Quote != (api.Quote{AuthorID: alice.id, Text: preview}) {
+		t.Fatalf("bad preview: %+v", second)
+	}
+	cara.post(ch, first, "another response")
+	last := cara.post(ch, second.ID, "third")
+	f.restart()
+	page := alice.do(api.Request{Op: "read", Channel: ch, Limit: 1}).Messages
+	if len(page) != 1 || page[0].ID != last || page[0].ReplyTo != second.ID || page[0].Quote == nil || *page[0].Quote != (api.Quote{AuthorID: bruno.id, Text: "second"}) {
+		t.Fatalf("bad quote of out-of-page reply: %+v", page)
+	}
+	if got := alice.inbox(); len(got) != 2 || got[0].Message.Quote == nil || *got[0].Message.Quote != *second.Quote {
+		t.Fatalf("wrong original author inbox: %+v", got)
+	}
+	if got := bruno.inbox(); len(got) != 1 || got[0].Kind != "reply" || got[0].Message.ID != last {
+		t.Fatalf("wrong reply author inbox: %+v", got)
+	}
+	alice.deny(api.Request{Op: "read", Channel: ch, ReplyTo: first})
+}
+
+func TestExpiryRemovesOnlyQuote(t *testing.T) {
 	f := fixture(t)
 	alice := f.human("alice")
 	ch := alice.channel("debug", false)
@@ -20,14 +49,16 @@ func TestExpiryKeepsSurvivingThreadReachable(t *testing.T) {
 	first := alice.post(ch, old, "first response")
 	second := alice.post(ch, old, "second response")
 	f.advance(4 * 24 * time.Hour)
-	page := alice.do(api.Request{Op: "read", Channel: ch, After: old, Limit: 1}).Messages
-	if len(page) != 1 || page[0].ID != first || page[0].Thread != "" {
-		t.Fatalf("surviving thread hidden: %+v", page)
+	page := alice.do(api.Request{Op: "read", Channel: ch}).Messages
+	if len(page) != 2 || page[0].ID != first || page[1].ID != second {
+		t.Fatalf("surviving replies lost: %+v", page)
 	}
-	rest := alice.do(api.Request{Op: "read", Channel: ch, Thread: first}).Messages
-	if len(rest) != 2 || rest[1].ID != second || rest[1].Thread != first {
-		t.Fatalf("surviving replies detached: %+v", rest)
+	for _, m := range page {
+		if m.ReplyTo != old || m.Quote != nil {
+			t.Fatalf("expired target was retained or replaced: %+v", m)
+		}
 	}
+	alice.deny(api.Request{Op: "send", Channel: ch, ReplyTo: old, Text: "expired"})
 	alice.post(ch, first, "continue")
 }
 func TestRulesPaginationMetadataAndCursors(t *testing.T) {
@@ -45,10 +76,10 @@ func TestRulesPaginationMetadataAndCursors(t *testing.T) {
 		t.Fatal(m)
 	}
 	alien := bruno.post(other, "", "wrong conversation")
-	a.deny(api.Request{Op: "send", Thread: alien, Channel: ch, Text: "wrong root"})
+	a.deny(api.Request{Op: "send", ReplyTo: alien, Channel: ch, Text: "wrong root"})
 	a.deny(api.Request{Op: "mark", Message: alien, Channel: ch})
-	second := a.post(ch, m.ID, "reply")
-	a.deny(api.Request{Op: "send", Thread: second, Channel: ch, Text: "nested"})
+	a.post(ch, m.ID, "reply")
+	a.deny(api.Request{Op: "send", ReplyTo: "0", Channel: ch, Text: "zero"})
 	a.deny(api.Request{Op: "send", Channel: ch, Text: "invalid", Metadata: json.RawMessage("[1]")})
 	bruno.post(ch, "", "one")
 	last := bruno.post(ch, "", "two")

@@ -10,13 +10,15 @@ import (
 	"github.com/flemzord/hive/internal/cli"
 )
 
-func TestThreadLabelCommands(t *testing.T) {
+func TestMessageLabelCommands(t *testing.T) {
 	for _, test := range []struct {
 		args []string
 		want api.Request
 	}{
 		{[]string{"send", "#review", "Please review", "--label", "status=open", "--label", "detail=a,b=c", "--metadata", `{"ci":true}`},
 			api.Request{Op: "send", Channel: "review", Text: "Please review", Labels: map[string]string{"status": "open", "detail": "a,b=c"}, Metadata: json.RawMessage(`{"ci":true}`)}},
+		{[]string{"reply", "#review", "42", "Done", "--label", "status=closed"},
+			api.Request{Op: "send", Channel: "review", ReplyTo: "42", Text: "Done", Labels: map[string]string{"status": "closed"}}},
 		{[]string{"read", "#review", "--label", "status=open", "--label", "status=closed", "--label", "detail", "--after", "41"},
 			api.Request{Op: "read", Channel: "review", After: "41", LabelFilters: []string{"status=open", "status=closed", "detail"}}},
 		{[]string{"label", "#review", "42", "status=closed", "priority=high", "--unset", "detail", "--if", "status=open", "--if-unset", "priority"},
@@ -48,7 +50,7 @@ func TestInvalidLabelSyntaxDoesNotContactHive(t *testing.T) {
 	for _, args := range [][]string{
 		{"send", "review", "test", "--label", "status"},
 		{"send", "review", "test", "--label", "k=1", "--label", "k=2"},
-		{"reply", "review", "42", "test", "--label", "k=1"},
+		{"reply", "review", "42", "test", "--label", "k"},
 		{"label", "review", "42"},
 		{"label", "review", "42", "k=1", "--if", "k"},
 		{"label", "review", "42", "k=1", "--history"},

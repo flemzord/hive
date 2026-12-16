@@ -33,7 +33,7 @@ type Request struct {
 	Role          string            `json:"role,omitempty"`
 	Text          string            `json:"text,omitempty"`
 	Metadata      json.RawMessage   `json:"metadata,omitempty"`
-	Thread        string            `json:"thread,omitempty"`
+	ReplyTo       string            `json:"reply_to,omitempty"`
 	Message       string            `json:"message,omitempty"`
 	MessageIDs    []string          `json:"message_ids,omitempty"`
 	Notification  string            `json:"notification,omitempty"`
@@ -105,12 +105,18 @@ type Channel struct {
 	Unread         int             `json:"unread"`
 }
 
+type Quote struct {
+	AuthorID string `json:"author_id"`
+	Text     string `json:"text"`
+}
+
 type Message struct {
+	Quote     *Quote            `json:"quote,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
 	ID        string            `json:"id"`
 	ChannelID string            `json:"channel_id"`
 	AuthorID  string            `json:"author_id"`
-	Thread    string            `json:"thread,omitempty"`
+	ReplyTo   string            `json:"reply_to,omitempty"`
 	Text      string            `json:"text"`
 	Metadata  json.RawMessage   `json:"metadata,omitempty"`
 	CreatedAt string            `json:"created_at"`

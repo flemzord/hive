@@ -43,9 +43,9 @@ SQLite identifies a Hive database by its `application_id` and schema version
 agents and purges expired messages even when no clients are connected.
 Each command also checks the
 next deadline before reading. Expiration deletes a message and its
-notifications. If the thread root expires while replies remain, the oldest
-remaining reply becomes the root. The other replies stay in that thread.
-Hive does not retain expired text as a title. The engine uses the same clock
+notifications and labels. Replies keep the original message ID. Hive
+loads quoted text from the original message, so expiration removes the
+quote without deleting replies. The engine uses the same clock
 to check deadlines and apply changes.
 
 The server records action logs and metrics and notifies subscribers after a

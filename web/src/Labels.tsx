@@ -81,7 +81,7 @@ export function LabelFields(props: {
         disabled={props.rows.length >= 16}
         onClick={() => props.change([...props.rows, ["", ""]])}
       >
-        <Plus size={14} /> {props.filter ? "Add filter" : "Add label"}
+        <Plus size={16} /> {props.filter ? "Add filter" : "Add label"}
       </button>
     </div>
   );
@@ -155,10 +155,10 @@ export function LabelDialog(props: {
   }
   return (
     <form class="label-dialog" onSubmit={submit}>
-      <h2>{message ? "Thread labels" : "Filter by label"}</h2>
+      <h2>{message ? "Message labels" : "Filter by label"}</h2>
       <p>
         {message
-          ? "Labels apply to the entire thread."
+          ? "Labels apply to this message only."
           : "Leave a value empty to match any value. Different keys must all match. Repeat a key to allow several values."}
       </p>
       <Show

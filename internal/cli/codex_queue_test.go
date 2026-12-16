@@ -38,7 +38,7 @@ func TestQueueCodexSignal(t *testing.T) {
 	}
 
 	if err := queueCodex(t.Context(), thread, ch, "label_match", []uint64{0}); err == nil {
-		t.Fatal("accepted invalid root")
+		t.Fatal("accepted invalid message ID")
 	}
 	if err := queueCodex(t.Context(), thread, ch, "label_match", []uint64{812, 815}); err != nil {
 		t.Fatal(err)

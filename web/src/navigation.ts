@@ -4,20 +4,20 @@ export type Destination =
   | {
       view: "conversation";
       channel: string;
-      thread?: string;
+      message?: string;
       filters: string[];
     };
 
 export function channelHash(
   channel: string,
-  thread?: string,
+  message?: string,
   filters: string[] = [],
 ) {
   const query = new URLSearchParams();
   for (const filter of filters) query.append("label", filter);
   return (
     `#/channel/${channel}` +
-    (thread ? `/thread/${thread}` : "") +
+    (message ? `/message/${message}` : "") +
     (filters.length ? "?" + query : "")
   );
 }
@@ -29,14 +29,15 @@ export function parseHash(hash: string): Destination | undefined {
     (page === "inbox" || page === "agents" || page === "settings")
   )
     return { view: page };
-  const match = /^#\/channel\/([\w:-]+)(?:\/thread\/(\d+))?(?:\?(.*))?$/.exec(
-    hash,
-  );
+  const match =
+    /^#\/channel\/([\w:-]+)(?:\/(?:message|thread)\/([1-9]\d{0,18}))?(?:\?(.*))?$/.exec(
+      hash,
+    );
   if (match)
     return {
       view: "conversation",
       channel: match[1],
-      thread: match[2],
+      message: match[2],
       filters: new URLSearchParams(match[3]).getAll("label"),
     };
 }

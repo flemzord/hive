@@ -6,7 +6,6 @@ interface ReadingView {
   latest?: Message;
   notifications?: Notification[];
   channelPanel?: HTMLElement;
-  threadPanel?: HTMLElement;
 }
 
 // History is fetched even in hidden tabs. Only sync rendered message text
@@ -26,35 +25,28 @@ export function createReadSync(
     if (document.visibilityState !== "visible") return;
     const view = current();
     if (!view) return;
-    const {
-      channel,
-      latest,
-      notifications = [],
-      channelPanel,
-      threadPanel,
-    } = view;
+    const { channel, latest, notifications = [], channelPanel: panel } = view;
     const waiting = new Set(notifications.map((n) => n.message.id));
     const visible = new Map<string, HTMLElement>();
     let cursor: string | undefined;
-    for (const panel of [channelPanel, threadPanel]) {
-      if (
-        !panel?.isConnected ||
-        !panel.clientHeight ||
-        getComputedStyle(panel).visibility !== "visible"
-      )
-        continue;
-      if (
-        panel === channelPanel &&
-        channel.unread &&
-        latest?.channel_id === channel.id &&
-        channel.read_until !== latest.id &&
-        !marking.has(latest.id) &&
-        panel.scrollHeight - panel.clientHeight - panel.scrollTop <= 1 &&
-        panel.querySelector(":scope > article")
-      ) {
-        cursor = latest.id;
-      }
-      if (!waiting.size) continue;
+
+    if (
+      !panel?.isConnected ||
+      !panel.clientHeight ||
+      getComputedStyle(panel).visibility !== "visible"
+    )
+      return;
+    if (
+      channel.unread &&
+      latest?.channel_id === channel.id &&
+      channel.read_until !== latest.id &&
+      !marking.has(latest.id) &&
+      panel.scrollHeight - panel.clientHeight - panel.scrollTop <= 1 &&
+      panel.querySelector(":scope > article")
+    ) {
+      cursor = latest.id;
+    }
+    if (waiting.size) {
       const bounds = panel.getBoundingClientRect();
       for (const row of panel.querySelectorAll<HTMLElement>(
         ":scope > article > .message-body > [data-message-id]",

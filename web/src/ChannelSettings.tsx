@@ -77,7 +77,7 @@ export function ChannelSettings(props: {
             })
           }
         >
-          Mark channel and threads as read
+          Mark channel as read
         </button>
         <Show when={props.canManage}>
           <form class="form-grid" onSubmit={saveRetention}>

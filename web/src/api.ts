@@ -28,7 +28,8 @@ export interface Message {
   id: string;
   channel_id: string;
   author_id: string;
-  thread?: string;
+  quote?: { author_id: string; text: string };
+  reply_to?: string;
   text: string;
   metadata?: unknown;
   labels?: Record<string, string>;
@@ -72,7 +73,7 @@ export type Request = {
   role?: string;
   text?: string;
   metadata?: unknown;
-  thread?: string;
+  reply_to?: string;
   message?: string;
   message_ids?: string[];
   notification?: string;

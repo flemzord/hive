@@ -33,7 +33,7 @@ func TestEventReplayIndependentOfInboxAndReadPosition(t *testing.T) {
 	}
 	n := page.Notifications[0]
 	m := n.Message
-	if n.ID != inbox[1].ID || n.Kind != "mention" || m.ID != first.ID || m.ChannelID != ch || m.Thread != "" ||
+	if n.ID != inbox[1].ID || n.Kind != "mention" || m.ID != first.ID || m.ChannelID != ch || m.ReplyTo != "" ||
 		m.AuthorID != owner.id || m.CreatedAt != first.CreatedAt || m.Text != "" || m.Metadata != nil {
 		t.Fatalf("unexpected event payload: %+v", n)
 	}
@@ -44,7 +44,7 @@ func TestEventReplayIndependentOfInboxAndReadPosition(t *testing.T) {
 	req.After = page.Cursor
 	next := agent.do(req)
 	if next.HasMore || next.Truncated || len(next.Notifications) != 1 ||
-		next.Notifications[0].Message.ID != second || next.Notifications[0].Message.Thread != first.ID {
+		next.Notifications[0].Message.ID != second || next.Notifications[0].Message.ReplyTo != first.ID || next.Notifications[0].Message.Quote != nil {
 		t.Fatalf("second page: %+v", next)
 	}
 	if agent.pending() != 2 || agent.do(api.Request{Op: "read", Channel: ch}).Channel.ReadUntil != "0" {

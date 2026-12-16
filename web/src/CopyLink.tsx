@@ -20,7 +20,7 @@ export function CopyLink(props: {
       timer = window.setTimeout(() => setCopied(""), 1800);
     } catch {
       props.onError(
-        "Could not copy the link. Open the conversation or thread and copy the address from your browser.",
+        "Could not copy the link. Check your clipboard permissions and try again.",
       );
     }
   }

@@ -177,14 +177,14 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 		t.Fatalf("CLI and MCP should use the same Bruno session, got %+v want %s", me, bruno.ID)
 	}
 	reply := tool(brunoMCP, "hive_reply", map[string]any{
-		"channel": channel.ID, "thread": question.ID, "text": "Done, @" + human.Handle,
+		"channel": channel.ID, "reply_to": question.ID, "text": "Done, @" + human.Handle,
 		"metadata": map[string]any{"run": json.Number("9007199254740993")},
 	}).Message
-	if reply == nil || reply.AuthorID != bruno.ID || reply.Thread != question.ID || string(reply.Metadata) != metadata {
+	if reply == nil || reply.AuthorID != bruno.ID || reply.ReplyTo != question.ID || reply.Quote == nil || reply.Quote.AuthorID != question.AuthorID || reply.Quote.Text != question.Text || string(reply.Metadata) != metadata {
 		t.Fatalf("expected a reply by the same agent with exact metadata, got %+v", reply)
 	}
 
-	// The human CLI and the agent's MCP session edit the same root.
+	// The human CLI and the agent's MCP session edit the same message.
 	updated := tool(brunoMCP, "hive_label", map[string]any{
 		"channel": channel.ID, "message": question.ID,
 		"labels":    map[string]string{"status": "review"},
@@ -200,17 +200,25 @@ func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	filtered := tool(brunoMCP, "hive_read", map[string]any{
 		"channel": channel.ID, "label_filters": []string{"area=cli", "status=review"},
 	})
-	if len(filtered.Messages) != 2 || filtered.Messages[1].ID != reply.ID || len(filtered.Messages[1].Labels) != 0 {
-		t.Fatalf("expected filtered thread: %+v", filtered)
+	if len(filtered.Messages) != 1 || filtered.Messages[0].ID != question.ID {
+		t.Fatalf("expected only the labeled message: %+v", filtered)
+	}
+	if got := tool(brunoMCP, "hive_read", map[string]any{
+		"channel": channel.ID, "message": reply.ID, "label_filters": []string{"status=review"},
+	}); len(got.Messages) != 0 {
+		t.Fatalf("reply inherited a label or the filter returned a different message: %+v", got.Messages)
+	}
+	if got := cli("alice", "read", channel.ID, "--message", reply.ID); len(got.Messages) != 1 || got.Messages[0].ID != reply.ID || got.Messages[0].Quote == nil {
+		t.Fatalf("expected a single quoted reply: %+v", got.Messages)
 	}
 	changes := tool(brunoMCP, "hive_label_history", map[string]any{"channel": channel.ID, "message": question.ID}).LabelHistory
 	if len(changes) != 3 || changes[0].ActorID != human.ID || changes[1].ActorID != bruno.ID || changes[1].Before != "open" {
 		t.Fatalf("unexpected label history: %+v", changes)
 	}
 
-	history := cli("alice", "--human", "read", channel.ID, "--thread", question.ID)
+	history := cli("alice", "--human", "read", channel.ID)
 	if len(history.Messages) != 2 || history.Messages[0].ID != question.ID || history.Messages[1].ID != reply.ID || string(history.Messages[0].Metadata) != metadata {
-		t.Fatalf("human should see the shared thread and original metadata, got %+v", history.Messages)
+		t.Fatalf("human should see the channel history and original metadata, got %+v", history.Messages)
 	}
 	cli("alice", "--human", "mark", channel.ID, reply.ID)
 	humanInbox := cli("alice", "--human", "inbox").Notifications

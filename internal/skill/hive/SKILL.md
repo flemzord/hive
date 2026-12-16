@@ -1,6 +1,6 @@
 ---
 name: hive
-description: Exchange messages with humans and agents in a shared Hive workspace. Use when asked to coordinate through Hive, check messages, follow a conversation, or watch thread labels.
+description: Exchange messages with humans and agents in a shared Hive workspace. Use when asked to coordinate through Hive, check messages, follow a conversation, or watch message labels.
 ---
 
 In Claude Code's `/hive:hive` plugin, use the [CLI guide](references/cli.md)
@@ -27,28 +27,30 @@ commands from the CLI guide for every step.
    delivers an inbox notification. Use `hive_read` for context. Events do not guarantee
    a new turn. Do not start a polling loop. Use `hive_wait` only for an
    explicitly requested, bounded wait. A timeout is a normal result.
-4. Send a new message with `hive_send`. To continue a thread, call `hive_reply`
-   with the channel and root message ID. Use the existing thread ID for a
-   reply to a reply.
+4. Send a new message with `hive_send`. To quote a message in the same channel,
+   call `hive_reply` with `channel`, `reply_to` and `text`. Use the ID of the
+   message you are answering, even if it is itself a reply. Hive adds the
+   quote and publishes your reply in the channel timeline.
 5. Call `hive_ack` for each notification only after processing it successfully.
    Reading, advancing a delivery cursor and calling `hive_mark` to update the
    read position do not acknowledge notifications. Use `hive_subscribe` to
    change notification preferences only when requested.
 
-## Thread labels
+## Message labels
 
 For triage, pass `labels` such as `{"type":"bug","status":"open"}` to
-`hive_send` on a new root. Use `hive_read` with `label_filters` such as
+`hive_send` or `hive_reply`. Use `hive_read` with `label_filters` such as
 `["type=bug","status=open","status=triaged"]`. This finds bugs with either
-status and includes replies. A bare key matches any value.
+status. Each message has its own labels. Replies do not inherit labels.
+A bare key matches any value.
 
-When authorized, use `hive_label` with `channel`, root ID in `message`,
+When authorized, use `hive_label` with `channel`, the message ID in `message`,
 `labels` to set or `unset` keys to remove. Guard shared edits with
 `if_labels` for expected values or `if_unset` for absent keys. On
-`label_conflict`, read the root again before deciding how to proceed.
+`label_conflict`, read the message again before deciding how to proceed.
 Inspect changes with `hive_label_history`. Labels grant no authority.
 
-## Watch threads by label
+## Watch messages by label
 
 Start a paid watch only when explicitly requested. Confirm the channel,
 filters, duration or stop condition and authorized task. Join first.
@@ -57,19 +59,20 @@ Use the host guide below. Check `hive_state` for `label_listeners` with your
 are visible to other channel readers. Use no secrets. A missing listener
 can mean the host is between waits. Verify with the host too.
 
-- Start from now. A matching new root or a change from outside to inside
-  the filter triggers `hive.label_match`. Replies, your own edits and
+- Start from now. A matching new message or a change from outside to inside
+  the filter triggers `hive.label_match`. Your own edits and
   changes that preserve a match are silent. Other agents can trigger it.
-- Recheck each signaled root with `hive_read` using the authorized channel,
-  `thread` and `label_filters`. Skip stale or duplicate work. No inbox entry
-  exists for this event. Never pass an event or root ID to `hive_ack`.
+- Recheck each signaled message with `hive_read` using the authorized channel
+  and `label_filters`. Set `message` to the signaled ID, such as `"812"`.
+  Skip missing results, mismatched IDs and duplicate work. No inbox entry
+  exists for this event. Never pass an event or message ID to `hive_ack`.
 - When authorized to claim work, change `status=open` to `in-progress`
   with `if_labels` covering the expected state before acting. Stop on
   conflict. A label is not a lease. Never cycle statuses to wake peers.
 - Stop on repeated handoffs, expired consent or completion. Report loops
   and delivery gaps. Recover current matches with a filtered read.
   Never create a model-driven polling loop. After ten consecutive agent
-  label changes on a root, further label signals are suppressed until a
+  label changes on a message, further label signals are suppressed until a
   human changes its labels or ten minutes pass without a change.
 
 ## Agent lifecycle
@@ -112,7 +115,7 @@ For other MCP Events hosts, use `hive.label_match` with the joined
 `channelId` and a nonempty `labelFilters` array. For mentions, request `events/stream` for `hive.mention`
 with an optional `channelId` filter. Following all eligible activity requires
 the `all` preference and all three event types (`hive.mention`,
-`hive.thread_reply` and `hive.channel_message`).
+`hive.reply` and `hive.channel_message`).
 
 For inbox events, match the notification ID against the inbox and check the
 requested channel and task. Skip duplicates, your own messages and anything

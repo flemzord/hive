@@ -1,13 +1,23 @@
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
-import { AtSign, Braces, Send, Tag } from "lucide-solid";
-import type { Participant, Request } from "./api";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Show,
+} from "solid-js";
+import { AtSign, Braces, Send, Tag, X } from "lucide-solid";
+import { Quote } from "./MessageRow";
+import type { Message, Participant, Request } from "./api";
 import { modifierKey } from "./format";
 import "./composer.css";
 import { LabelFields, labelError, type Pair } from "./Labels";
 export function Composer(props: {
   participants?: Participant[];
   listening?: ReadonlySet<string>;
-  threadId?: string;
+  replyingTo?: Message;
+  person: (id: string) => Participant | undefined;
+  cancelReply: () => void;
   channelId: string;
   channelName: string;
   busy: boolean;
@@ -27,6 +37,9 @@ export function Composer(props: {
   const [highlighted, setHighlighted] = createSignal<string>();
   const listId = createUniqueId();
   let input!: HTMLTextAreaElement;
+  createEffect(() => {
+    if (props.replyingTo) input.focus({ preventScroll: true });
+  });
   const options = createMemo(() => {
     if (!mention()) return [];
     const query = mention()?.query.toLocaleLowerCase("en") || "";
@@ -134,6 +147,7 @@ export function Composer(props: {
       }
     }
     const sentLabels = labels();
+    const sentReply = props.replyingTo;
     const invalid = labelError(sentLabels);
     if (invalid) return props.onError(invalid);
     setSending(true);
@@ -141,11 +155,12 @@ export function Composer(props: {
       op: "send",
       channel: props.channelId,
       text: sentText,
-      thread: props.threadId,
+      reply_to: sentReply?.id,
       metadata: data,
       ...(sentLabels.length ? { labels: Object.fromEntries(sentLabels) } : {}),
     });
     if (ok) {
+      if (sentReply && sentReply === props.replyingTo) props.cancelReply();
       if (text() === sentText) {
         setText("");
         setMention(undefined);
@@ -158,6 +173,24 @@ export function Composer(props: {
   return (
     <form class="composer-wrap" onSubmit={send}>
       <div class="composer">
+        <Show when={props.replyingTo}>
+          {(message) => (
+            <div class="reply-preview">
+              <Quote quote={message()} person={props.person} />
+              <button
+                type="button"
+                class="composer-tool"
+                aria-label="Cancel reply"
+                onClick={() => {
+                  props.cancelReply();
+                  input.focus();
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+        </Show>
         <div class="mention-anchor">
           <textarea
             ref={input}
@@ -170,9 +203,9 @@ export function Composer(props: {
                 ? `${listId}-${active()}`
                 : undefined
             }
-            aria-label={props.threadId ? "Reply in thread" : "Write a message"}
+            aria-label={props.replyingTo ? "Write a reply" : "Write a message"}
             placeholder={
-              props.threadId
+              props.replyingTo
                 ? "Write a reply…"
                 : `Write in ${props.channelName}…`
             }
@@ -300,18 +333,16 @@ export function Composer(props: {
           >
             <Braces size={16} />
           </button>
-          <Show when={!props.threadId}>
-            <button
-              type="button"
-              class="composer-tool"
-              aria-label="Add message label"
-              title="Add message label"
-              disabled={labels().length >= 16}
-              onClick={() => setLabels([...labels(), ["", ""]])}
-            >
-              <Tag size={16} />
-            </button>
-          </Show>
+          <button
+            type="button"
+            class="composer-tool"
+            aria-label="Add message label"
+            title="Add message label"
+            disabled={labels().length >= 16}
+            onClick={() => setLabels([...labels(), ["", ""]])}
+          >
+            <Tag size={16} />
+          </button>
           <span class="hint">
             Markdown <kbd>{modifierKey} Enter</kbd>
           </span>

@@ -18,9 +18,9 @@ const eventsExtension = "io.modelcontextprotocol/events"
 // Label transitions are independent of the three inbox notification reasons.
 var eventTypes = []struct{ name, kind, description string }{
 	{"hive.mention", "mention", "A direct or group mention matched this participant."},
-	{"hive.thread_reply", "reply", "A reply triggered a notification in a thread you participated in."},
+	{"hive.reply", "reply", "Someone replied to your message."},
 	{"hive.channel_message", "message", "A message triggered a notification under the all preference."},
-	{"hive.label_match", "label_match", "A new thread matches or an existing thread enters the filter. Excludes your own changes. Read the root by messageId and verify current labels before acting. No inbox acknowledgment."},
+	{"hive.label_match", "label_match", "A new or updated message entered the filter. Excludes your own changes. Find the message by messageId and verify current labels before acting. No inbox acknowledgment."},
 }
 
 type listEventsResult struct {
@@ -93,7 +93,7 @@ func listEvents(delivery []string, ss *sdk.ServerSession, p *sdk.ListResourcesPa
 			},
 		}
 		required := []string{"notificationId", "messageId", "channelId", "authorId"}
-		properties := map[string]any{"threadId": map[string]string{"type": "string"}}
+		properties := map[string]any{"replyTo": map[string]string{"type": "string"}}
 		if e.kind == "label_match" {
 			input["required"] = []string{"channelId", "labelFilters"}
 			input["properties"] = map[string]any{
@@ -190,8 +190,8 @@ func toOccurrence(name string, n api.Notification) occurrence {
 			Data: map[string]string{"messageId": m.ID, "channelId": m.ChannelID}}
 	}
 	data := map[string]string{"notificationId": n.ID, "messageId": m.ID, "channelId": m.ChannelID, "authorId": m.AuthorID}
-	if m.Thread != "" {
-		data["threadId"] = m.Thread
+	if m.ReplyTo != "" {
+		data["replyTo"] = m.ReplyTo
 	}
 	return occurrence{EventID: n.ID, Name: name, Timestamp: m.CreatedAt, Data: data}
 }
@@ -207,8 +207,8 @@ func eventCalls(call callFunc) callFunc {
 		if err == nil && q.EventKind == "label_match" {
 			for _, n := range r.Notifications {
 				eventID, eventErr := strconv.ParseUint(n.ID, 10, 63)
-				rootID, rootErr := strconv.ParseUint(n.Message.ID, 10, 63)
-				if eventErr != nil || rootErr != nil || eventID == 0 || rootID == 0 || n.Kind != q.EventKind || n.Message.ChannelID != q.Channel || n.Message.Thread != "" {
+				messageID, messageErr := strconv.ParseUint(n.Message.ID, 10, 63)
+				if eventErr != nil || messageErr != nil || eventID == 0 || messageID == 0 || n.Kind != q.EventKind || n.Message.ChannelID != q.Channel {
 					return api.Result{}, &jsonrpc.Error{Code: -32026, Message: "unexpected Hive label event scope"}
 				}
 			}

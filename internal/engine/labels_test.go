@@ -67,7 +67,7 @@ func TestLabelValidationAndRollback(t *testing.T) {
 	}
 }
 
-func TestLabelFiltersSelectWholeThreadsBeforePagination(t *testing.T) {
+func TestLabelFiltersSelectMessagesBeforePagination(t *testing.T) {
 	f := fixture(t)
 	alice := f.human("alice")
 	ch := alice.channel("triage", false)
@@ -75,7 +75,7 @@ func TestLabelFiltersSelectWholeThreadsBeforePagination(t *testing.T) {
 		return alice.do(api.Request{Op: "send", Channel: ch, Text: "task", Labels: map[string]string{"type": kind, "area": area}}).Message.ID
 	}
 	bug := post("bug", "backend")
-	post("bug", "frontend")
+	frontend := post("bug", "frontend")
 	reply := alice.post(ch, bug, "context")
 	post("feature", "backend")
 	task := post("task", "backend")
@@ -87,14 +87,13 @@ func TestLabelFiltersSelectWholeThreadsBeforePagination(t *testing.T) {
 		var ids []string
 		for _, m := range alice.do(read).Messages {
 			ids = append(ids, m.ID)
-			if m.Thread != "" && len(m.Labels) > 0 {
-				t.Fatal("reply stores separate labels")
-			}
 		}
 		if !slices.Equal(ids, want) {
 			t.Fatalf("request %+v: got %v, want %v", read, ids, want)
 		}
 	}
+	check(bug, task)
+	alice.do(api.Request{Op: "label", Channel: ch, Message: reply, Labels: map[string]string{"type": "bug", "area": "backend"}})
 	check(bug, reply, task)
 	read.Limit = 2
 	check(reply, task)
@@ -102,19 +101,18 @@ func TestLabelFiltersSelectWholeThreadsBeforePagination(t *testing.T) {
 	check(bug, reply)
 	read.Before, read.After = "", bug
 	check(reply, task)
-	read.After, read.Thread = "", bug
+	read.After = ""
 	read.LabelFilters = []string{"area", "type=bug"}
-	check(bug, reply)
+	check(frontend, reply)
 	read.LabelFilters = []string{"area=frontend"}
-	check()
-	// Filtering uses current labels even for replies sent before an edit.
+	check(frontend)
 	alice.do(api.Request{Op: "label", Channel: ch, Message: bug, Labels: map[string]string{"area": "frontend"}})
-	check(bug, reply)
-	read.LabelFilters = []string{"area=backend"}
-	check()
+	check(bug, frontend)
+	read.LabelFilters = []string{"area=backend", "type=bug", "type=task"}
+	check(reply, task)
 }
 
-func TestLabelPermissionsAndThreadScope(t *testing.T) {
+func TestLabelPermissionsAndMessageScope(t *testing.T) {
 	f := fixture(t)
 	alice, bruno, admin := f.human("alice"), f.human("bruno"), f.human("root")
 	agent := f.agent("bruno", "review")
@@ -130,10 +128,10 @@ func TestLabelPermissionsAndThreadScope(t *testing.T) {
 	if got := bruno.do(history).LabelHistory; len(got) != 1 || got[0].ActorID != agent.id {
 		t.Fatalf("missing agent attribution: %+v", got)
 	}
-	alice.deny(api.Request{Op: "send", Channel: private, Thread: root, Text: "bad reply", Labels: labels})
+	alice.do(api.Request{Op: "send", Channel: private, ReplyTo: root, Text: "labeled reply", Labels: labels})
 	for _, request := range []api.Request{edit, history} {
 		request.Message = reply
-		alice.deny(request)
+		alice.do(request)
 		request.Message, request.Channel = root, public
 		alice.deny(request)
 	}
@@ -229,7 +227,7 @@ func TestLabelHistoryDoesNotChangeMessagingState(t *testing.T) {
 	}
 }
 
-func TestRetentionPromotesLabeledThread(t *testing.T) {
+func TestRetentionExpiresOnlyOriginalLabels(t *testing.T) {
 	f := fixture(t)
 	alice := f.human("alice")
 	ch := alice.channel("temporary", false)
@@ -238,22 +236,21 @@ func TestRetentionPromotesLabeledThread(t *testing.T) {
 	alice.do(api.Request{Op: "label", Channel: ch, Message: root, Labels: map[string]string{"status": "open"}})
 	f.advance(12 * time.Hour)
 	next := alice.post(ch, root, "surviving reply")
-	reply := alice.post(ch, root, "another reply")
+	reply := alice.do(api.Request{Op: "send", Channel: ch, ReplyTo: root, Text: "another reply", Labels: map[string]string{"status": "open"}}).Message.ID
 	f.advance(13 * time.Hour)
 	f.restart()
 	read := api.Request{Op: "read", Channel: ch, LabelFilters: []string{"status=open"}}
 	page := alice.do(read).Messages
-	if len(page) != 2 || page[0].ID != next || page[0].Thread != "" ||
-		page[0].Labels["status"] != "open" || page[1].ID != reply || page[1].Thread != next {
-		t.Fatalf("broken promotion: %+v", page)
+	if len(page) != 1 || page[0].ID != reply || page[0].ReplyTo != root || page[0].Quote != nil {
+		t.Fatalf("wrong surviving labels: %+v", page)
 	}
 	alice.deny(api.Request{Op: "label_history", Channel: ch, Message: root})
 	if log := alice.do(api.Request{Op: "label_history", Channel: ch, Message: next}).LabelHistory; len(log) != 0 {
-		t.Fatal("expired history survived root promotion")
+		t.Fatal("expired label history leaked to a reply")
 	}
 	f.advance(12 * time.Hour)
 	if got := alice.do(read).Messages; len(got) != 0 {
-		t.Fatalf("expired thread survived: %+v", got)
+		t.Fatalf("expired message survived: %+v", got)
 	}
 }
 
@@ -264,13 +261,13 @@ func TestLabelUpgradeFromV1(t *testing.T) {
 	agent.join(ch)
 	root := alice.post(ch, "", "@review existing request")
 	reply := agent.post(ch, root, "existing reply")
-	if _, err := f.e.db.Exec("DROP TRIGGER promote_thread_labels; DROP TABLE thread_labels; DROP TABLE label_history"); err != nil {
+	if _, err := f.e.db.Exec("DROP TABLE thread_labels; DROP TABLE label_history"); err != nil {
 		t.Fatal(err)
 	}
 	f.restart()
 	agent.do(api.Request{Op: "label", Channel: ch, Message: root, Labels: map[string]string{"status": "open"}})
-	page := alice.do(api.Request{Op: "read", Channel: ch, LabelFilters: []string{"status=open"}}).Messages
-	if len(page) != 2 || page[0].ID != root || page[1].ID != reply || agent.pending() != 1 {
-		t.Fatalf("migration changed existing thread or inbox: %+v", page)
+	page := alice.do(api.Request{Op: "read", Channel: ch}).Messages
+	if len(page) != 2 || page[0].ID != root || page[0].Labels["status"] != "open" || page[1].ID != reply || page[1].ReplyTo != root || page[1].Quote == nil || agent.pending() != 1 {
+		t.Fatalf("migration changed existing messages or inbox: %+v", page)
 	}
 }

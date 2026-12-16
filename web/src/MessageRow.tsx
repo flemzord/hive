@@ -1,22 +1,45 @@
-import { Tag } from "lucide-solid";
+import { Tag, Reply } from "lucide-solid";
 import { For, Show } from "solid-js";
 import type { Message, Participant } from "./api";
 import { displayTime, safeMarkdown } from "./format";
 import { Avatar } from "./Avatar";
+import { CopyLink } from "./CopyLink";
+import { channelHash } from "./navigation";
+
+export function Quote(props: {
+  quote?: Message["quote"];
+  person: (id: string) => Participant | undefined;
+}) {
+  return (
+    <blockquote class="quote">
+      <Show when={props.quote} fallback="Original message unavailable">
+        {(quote) => (
+          <>
+            <strong>
+              {props.person(quote().author_id)?.name || "Unknown participant"}
+            </strong>{" "}
+            <span>{quote().text}</span>
+          </>
+        )}
+      </Show>
+    </blockquote>
+  );
+}
+
 export function MessageRow(props: {
   message: Message;
-  threaded?: boolean;
   active?: boolean;
-  editLabels?: (message: Message) => void;
-  filter?: (label: string) => void;
+  editLabels: (message: Message) => void;
+  filter: (label: string) => void;
   canReply?: boolean;
   person: (id: string) => Participant | undefined;
-  replies: (id: string) => Message[];
-  open: (message: Message) => void;
+  reply: (message: Message) => void;
+  openMessage: (channel: string, message: string) => void;
+  onError: (message: string) => void;
 }) {
   const author = () => props.person(props.message.author_id);
   return (
-    <article class="message" classList={{ "active-root": props.active }}>
+    <article class="message" classList={{ "active-message": props.active }}>
       <Avatar person={author()} />
       <div class="message-body">
         <div class="message-head">
@@ -46,6 +69,34 @@ export function MessageRow(props: {
             {displayTime(props.message.created_at)}
           </time>
         </div>
+        <Show when={props.message.reply_to}>
+          {(id) => (
+            <Show
+              when={props.message.quote}
+              fallback={<Quote person={props.person} />}
+            >
+              <a
+                class="quote-link"
+                href={channelHash(props.message.channel_id, id())}
+                onClick={(event) => {
+                  if (
+                    event.button !== 0 ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return;
+                  // A second click on the same quote won't fire hashchange.
+                  event.preventDefault();
+                  props.openMessage(props.message.channel_id, id());
+                }}
+              >
+                <Quote person={props.person} quote={props.message.quote} />
+              </a>
+            </Show>
+          )}
+        </Show>
         <div
           data-message-id={props.message.id}
           class="markdown"
@@ -57,14 +108,14 @@ export function MessageRow(props: {
             <pre>{JSON.stringify(props.message.metadata, null, 2)}</pre>
           </details>
         </Show>
-        <Show when={!props.message.thread && props.message.labels}>
+        <Show when={props.message.labels}>
           <div class="label-list">
             <For each={Object.entries(props.message.labels || {})}>
               {([key, value]) => (
                 <button
                   class="label-chip"
                   title={`Filter by ${key}=${value}`}
-                  onClick={() => props.filter?.(key + "=" + value)}
+                  onClick={() => props.filter(key + "=" + value)}
                 >
                   <span>
                     <strong>{key}</strong>={value}
@@ -74,33 +125,27 @@ export function MessageRow(props: {
             </For>
           </div>
         </Show>
-        <Show when={!props.message.thread}>
-          <div class="message-actions">
-            <Show when={!props.threaded}>
-              <button
-                class="text-button"
-                onClick={() => {
-                  props.open(props.message);
-                }}
-              >
-                {!props.canReply
-                  ? "View thread"
-                  : props.replies(props.message.id).length
-                    ? `${props.replies(props.message.id).length} ${props.replies(props.message.id).length === 1 ? "reply" : "replies"}`
-                    : "Reply in thread"}
-              </button>
-            </Show>
-            <Show when={props.editLabels}>
-              <button
-                class="text-button message-labels"
-                onClick={() => props.editLabels?.(props.message)}
-              >
-                <Tag size={13} />
-                Labels
-              </button>
-            </Show>
-          </div>
-        </Show>
+        <div class="message-actions">
+          <Show when={props.canReply}>
+            <button
+              class="text-button"
+              onClick={() => props.reply(props.message)}
+            >
+              <Reply size={16} /> Reply
+            </button>
+          </Show>
+          <button
+            class="text-button message-labels"
+            onClick={() => props.editLabels(props.message)}
+          >
+            <Tag size={16} /> Labels
+          </button>
+          <CopyLink
+            hash={channelHash(props.message.channel_id, props.message.id)}
+            label="Copy message link"
+            onError={props.onError}
+          />
+        </div>
       </div>
     </article>
   );

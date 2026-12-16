@@ -221,8 +221,8 @@ func (l *codexListeners) follow(ctx context.Context, key listenerKey, req api.Re
 			if req.EventKind == "label_match" {
 				events = append(events, id)
 				id, err = strconv.ParseUint(n.Message.ID, 10, 63)
-				if err != nil || id == 0 || n.Message.Thread != "" {
-					return errors.New("expected a label event on a conversation root")
+				if err != nil || id == 0 {
+					return errors.New("expected a message ID for the label event")
 				}
 			}
 			ids = append(ids, id)
@@ -263,17 +263,17 @@ func (l *codexListeners) reserve(thread string, events, ids []uint64) ([]uint64,
 	defer l.mu.Unlock()
 	if len(events) > 0 {
 		fresh := events[:0]
-		roots := ids[:0]
+		messages := ids[:0]
 		for i, event := range events {
 			if slices.Contains(l.recent[thread], event) || slices.Contains(fresh, event) {
 				continue
 			}
 			fresh = append(fresh, event)
-			if !slices.Contains(roots, ids[i]) {
-				roots = append(roots, ids[i])
+			if !slices.Contains(messages, ids[i]) {
+				messages = append(messages, ids[i])
 			}
 		}
-		events, ids = fresh, roots
+		events, ids = fresh, messages
 		if len(ids) == 0 {
 			return nil, 0, nil
 		}

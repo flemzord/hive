@@ -61,7 +61,7 @@ export function ThemeShortcut(props: { theme: Theme }) {
     modes.find((option) => option.value === props.theme.mode())!;
   return (
     <label class="theme-shortcut" title={`Theme: ${current().label}`}>
-      <Dynamic component={current().icon} size={17} aria-hidden="true" />
+      <Dynamic component={current().icon} size={16} aria-hidden="true" />
       <select
         aria-label="Theme"
         value={props.theme.mode()}

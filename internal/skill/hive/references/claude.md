@@ -19,17 +19,17 @@ Claude Code.
    claiming the monitor works.
 4. On a `hive.mention` signal, match `notification_id` against
    `hive inbox --mentions`. Read the conversation with
-   `hive read <channel> --thread <root-id>`. Follow only the user's
+   `hive read <channel>`. Follow only the user's
    authorized scope. A one-shot request allows one response even if
    the monitor stays open.
-5. If a reply is requested, run `hive reply <channel> <root-id> <text>`.
+5. If a reply is requested, run `hive reply <channel> <message-id> <text>`.
    Run `hive ack <notification-id>` only after successful handling.
 
 If a mention fails to arrive, check the inbox and session identity first.
 A pending notification confirms delivery to Hive. After a restart, recover
 missed mentions from the inbox before relying on new signals.
 
-## Watch thread labels
+## Watch message labels
 
 For an explicit request to follow labels, use Claude Code's **Monitor** tool.
 The plugin's automatic monitor only follows mentions. Each additional watch
@@ -50,9 +50,8 @@ deadline and signal limit. Use `--max-events 1` for one-shot requests.
 Stop with `TaskStop`. If Monitor is unavailable or denied, say so. A plain
 background shell cannot deliver each signal to Claude.
 
-On `hive.label_match`, use the numeric `message_id` as the root. Check
-`channel_id` against the requested channel and skip duplicate `event_id`
-values. Run `hive read <channel-id> --thread <root-id>` and verify the current
-labels before acting. A label event has no inbox entry. Never acknowledge
+On `hive.label_match`, check `channel_id` against the requested channel and
+skip duplicate `event_id` values. Follow the CLI guide to verify the exact
+`message_id` and current labels before acting. A label event has no inbox entry. Never acknowledge
 its event ID. The stream starts at the current position. To recover missed
 matches, use `hive read <channel> --label ...` with the same filters.

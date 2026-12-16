@@ -15,7 +15,7 @@ scope. Stop a one-shot watch with `mcp_events_stop` after completing the task.
 Never stop unrelated watches. If the event tools are absent, do not claim
 that changing a channel preference will wake the session.
 
-## Watch thread labels
+## Watch message labels
 
 For an explicit label request, discover `hive.label_match`. Use the same
 push workflow with that name and arguments such as
@@ -24,7 +24,7 @@ Use the real joined channel ID, requested filters and a bounded duration.
 Avoid overlapping watches. Verify the watch ID with `mcp_events_list`
 and stop it with `mcp_events_stop` on completion or repeated handoffs.
 
-Deduplicate by `eventId`. Read `data.messageId` as a thread root in
+Deduplicate by `eventId`. Verify the exact `data.messageId` in
 `data.channelId` with `hive_read` and the requested `label_filters`.
 Skip stale matches. No inbox lookup or acknowledgment applies to these
 events. After a gap, review current matches with a filtered read.

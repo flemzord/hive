@@ -68,7 +68,7 @@ func TestEventDiscoveryAndPoll(t *testing.T) {
 	calls := make(chan api.Request, 1)
 	cs := eventClient(t, "2026-07-28", true, func(_ context.Context, q api.Request) (api.Result, error) {
 		calls <- q
-		return api.Result{Cursor: "next", HasMore: true, Truncated: true, Notifications: []api.Notification{{ID: "11", Message: api.Message{ID: "7", AuthorID: "a", ChannelID: "c", Thread: "3", CreatedAt: "2026-12-14T12:00:00Z", Text: "private text", Metadata: json.RawMessage(`{"private":true}`)}}}}, nil
+		return api.Result{Cursor: "next", HasMore: true, Truncated: true, Notifications: []api.Notification{{ID: "11", Message: api.Message{ID: "7", AuthorID: "a", ChannelID: "c", ReplyTo: "3", CreatedAt: "2026-12-14T12:00:00Z", Text: "private text", Metadata: json.RawMessage(`{"private":true}`)}}}}, nil
 	})
 	if cs.InitializeResult().Capabilities.Extensions[eventsExtension] == nil {
 		t.Fatal("missing Events capability")
@@ -98,7 +98,7 @@ func TestEventDiscoveryAndPoll(t *testing.T) {
 		if q.Op != "events" || q.EventKind != []string{"mention", "reply", "message"}[i] || q.MaxAgeMS == nil || *q.MaxAgeMS != age || q.Limit != 1 || q.After != cursor {
 			t.Fatalf("wrong request: %+v", q)
 		}
-		if len(out.Events) != 1 || out.Events[0].Name != d.Name || out.Events[0].EventID != "11" || out.Events[0].Data["threadId"] != "3" || out.Cursor != "next" || !out.HasMore || !out.Truncated || out.NextPollMS < 1000 {
+		if len(out.Events) != 1 || out.Events[0].Name != d.Name || out.Events[0].EventID != "11" || out.Events[0].Data["replyTo"] != "3" || out.Cursor != "next" || !out.HasMore || !out.Truncated || out.NextPollMS < 1000 {
 			t.Fatalf("wrong response: %+v", out)
 		}
 		data, _ := json.Marshal(out)
@@ -201,7 +201,7 @@ func TestLabelEventPoll(t *testing.T) {
 			t.Errorf("unexpected label event query %+v", q)
 		}
 		return api.Result{Me: &api.Participant{ID: "viewer"}, Cursor: "new", Notifications: []api.Notification{
-			{ID: "11", Kind: "label_match", Message: api.Message{ID: "42", ChannelID: "c:1", CreatedAt: "2026-12-14T12:00:00Z", AuthorID: "other", Text: "private", Labels: map[string]string{"area": "web"}}},
+			{ID: "11", Kind: "label_match", Message: api.Message{ID: "42", ChannelID: "c:1", ReplyTo: "4", CreatedAt: "2026-12-14T12:00:00Z", AuthorID: "other", Text: "private", Labels: map[string]string{"area": "web"}}},
 		}}, nil
 	})
 	for range 2 {
@@ -220,7 +220,6 @@ func TestLabelEventScope(t *testing.T) {
 	for _, n := range []api.Notification{
 		{ID: "3", Kind: "mention", Message: api.Message{ID: "42", ChannelID: "c:1"}},
 		{ID: "3", Kind: "label_match", Message: api.Message{ID: "42", ChannelID: "c:2"}},
-		{ID: "3", Kind: "label_match", Message: api.Message{ID: "42", ChannelID: "c:1", Thread: "4"}},
 		{ID: "3", Kind: "label_match", Message: api.Message{ID: "invalid", ChannelID: "c:1"}},
 	} {
 		call := eventCalls(func(context.Context, api.Request) (api.Result, error) {

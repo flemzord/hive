@@ -68,6 +68,22 @@ func TestLabelEventTransitions(t *testing.T) {
 	expectLabelError(t, listener, q, "forbidden")
 }
 
+func TestLabelWatchMatchesOnlyLabeledReply(t *testing.T) {
+	f := fixture(t)
+	owner, listener := f.human("alice"), f.agent("alice", "review")
+	ch := owner.channel("review", false)
+	listener.join(ch)
+	target := owner.post(ch, "", "question")
+	q := api.Request{Op: "events", Channel: ch, EventKind: "label_match", LabelFilters: []string{"status=ready"}}
+	q.After = listener.do(q).Cursor
+	reply := owner.do(api.Request{Op: "send", Channel: ch, ReplyTo: target, Text: "response", Labels: map[string]string{"status": "ready"}}).Message
+	owner.post(ch, reply.ID, "follow-up")
+	got := listener.do(q).Notifications
+	if len(got) != 1 || got[0].Message.ID != reply.ID || got[0].Message.Quote != nil {
+		t.Fatalf("unexpected label events: %+v", got)
+	}
+}
+
 func TestLabelEventScopeAndGap(t *testing.T) {
 	f := fixture(t)
 	owner, agent := f.human("alice"), f.agent("alice", "review")

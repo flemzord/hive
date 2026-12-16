@@ -64,8 +64,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("Shared workspace links", () => {
-  it("opens a linked thread without reading the default conversation first", async () => {
-    history.replaceState(null, "", "#/channel/c2/thread/17");
+  it("opens a linked message without reading the default conversation first", async () => {
+    history.replaceState(null, "", "#/channel/c2/message/17");
     const channel = { kind: "public" as const, members: [me.id], unread: 0 };
     const root = {
       ...message,
@@ -83,15 +83,16 @@ describe("Shared workspace links", () => {
               { ...channel, id: "c2", name: "frontend" },
             ],
           }
-        : { messages: req.thread === "17" ? [root] : [] },
+        : { messages: [root] },
     );
     render(() => <App />);
     expect(await screen.findByText("Linked root")).toBeTruthy();
     expect(action).not.toHaveBeenCalledWith(
       expect.objectContaining({ op: "read", channel: "c1" }),
     );
-    fireEvent.click(screen.getByLabelText("Close thread"));
-    expect(location.hash).toBe("#/channel/c2");
+    expect(document.querySelector(".active-message")?.textContent).toContain(
+      "Linked root",
+    );
   });
 
   it("does not read an inaccessible link or silently select another channel", async () => {
@@ -120,15 +121,40 @@ describe("Shared workspace links", () => {
 });
 
 describe("Hive workspace", () => {
-  it("displays server messages and opens their thread", async () => {
+  it("keeps the channel draft when replying or cancelling", async () => {
     render(() => <App />);
-    expect(await screen.findByText("Hello")).toBeTruthy();
-    fireEvent.click(screen.getByText("Reply in thread"));
-    expect(screen.getByText("Thread")).toBeTruthy();
-    expect(location.hash).toBe("#/channel/c1/thread/1");
+    await screen.findByText("Hello");
+    const input = screen.getByLabelText(
+      "Write a message",
+    ) as HTMLTextAreaElement;
+    fireEvent.input(input, { target: { value: "A draft" } });
+    fireEvent.click(screen.getByText("Reply"));
+    expect(document.activeElement).toBe(input);
+    expect(document.querySelector(".reply-preview")?.textContent).toContain(
+      "Hello",
+    );
+    expect(location.hash).toBe("#/channel/c1");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByLabelText("Cancel reply")).toBeNull();
+    expect(input.value).toBe("A draft");
+    fireEvent.click(screen.getByText("Reply"));
+    fireEvent.click(screen.getByLabelText("Cancel reply"));
+    fireEvent.submit(input.form!);
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({
+        op: "send",
+        text: "A draft",
+        reply_to: undefined,
+      }),
+    );
   });
-  it("opens a notification thread even when its root is outside the current page", async () => {
-    const reply = { ...message, id: "101", thread: "1" };
+  it("opens a notification and shows its quote even when the source is outside the page", async () => {
+    const reply = {
+      ...message,
+      id: "101",
+      reply_to: "1",
+      quote: { author_id: "alice", text: "Outside page" },
+    };
     vi.mocked(action).mockImplementation(async (req) =>
       req.op === "state"
         ? {
@@ -146,23 +172,21 @@ describe("Hive workspace", () => {
             notifications: [{ id: "n1", kind: "reply", message: reply }],
           }
         : req.op === "read"
-          ? { messages: req.thread ? [message, reply] : [reply] }
+          ? { messages: [reply] }
           : {},
     );
     render(() => <App />);
     fireEvent.click(await screen.findByText("Inbox"));
     fireEvent.click(await screen.findByText("Open"));
-    await waitFor(() => expect(screen.getByText("Thread")).toBeTruthy());
-    expect(location.hash).toBe("#/channel/c1/thread/1");
-    expect(action).toHaveBeenCalledWith(
-      expect.objectContaining({ op: "read", channel: "c1", thread: "1" }),
-    );
+    await screen.findByText("Outside page");
+    expect(location.hash).toBe("#/channel/c1/message/101");
+    expect(document.querySelector(".quote strong")?.textContent).toBe("Alice");
     history.back();
     await screen.findByRole("heading", { name: "Inbox", level: 2 });
     expect(location.hash).toBe("#/inbox");
     history.forward();
-    await screen.findByText("Thread");
-    expect(location.hash).toBe("#/channel/c1/thread/1");
+    await screen.findByText("Outside page");
+    expect(location.hash).toBe("#/channel/c1/message/101");
   });
   it("does not carry a draft to another channel", async () => {
     vi.mocked(action).mockImplementation(async (req) =>
@@ -203,10 +227,10 @@ describe("Hive workspace", () => {
       ).toBe(""),
     );
   });
-  it("clears the conversation, thread and draft after access is lost", async () => {
+  it("clears the conversation, reply and draft after access is lost", async () => {
     render(() => <App />);
     expect(await screen.findByText("Hello")).toBeTruthy();
-    fireEvent.click(screen.getByText("Reply in thread"));
+    fireEvent.click(screen.getByText("Reply"));
     vi.mocked(action).mockImplementation(async (req) =>
       req.op === "state"
         ? { me, participants: [me], channels: [] }
@@ -214,7 +238,7 @@ describe("Hive workspace", () => {
     );
     Events.current.onmessage?.();
     await waitFor(() => expect(screen.queryByText("Hello")).toBeNull());
-    expect(screen.queryByText("Thread")).toBeNull();
+    expect(screen.queryByLabelText("Cancel reply")).toBeNull();
     expect(screen.queryByLabelText("Write a message")).toBeNull();
   });
   it("opens the quick switcher with the keyboard and filters conversations", async () => {
@@ -267,84 +291,122 @@ describe("Hive workspace", () => {
     );
     expect(screen.getByText("Older message")).toBeTruthy();
   });
-  it("preserves additional thread replies after an event", async () => {
-    const replies = Array.from({ length: 99 }, (_, i) => ({
+  it("renders a reply inline and quotes only the immediate message when replying again", async () => {
+    const original = vi.mocked(action).getMockImplementation()!;
+    const reply = {
       ...message,
-      id: String(i + 2),
-      thread: "1",
-      text: `Reply ${i + 2}`,
-    }));
-    const last = {
-      ...message,
-      id: "101",
-      thread: "1",
-      text: "Additional reply",
+      id: "2",
+      text: "Second",
+      reply_to: "1",
+      quote: { author_id: me.id, text: "<img src=x>" },
     };
     vi.mocked(action).mockImplementation(async (req) =>
-      req.op === "state"
-        ? {
-            me,
-            participants: [me],
-            channels: [
-              {
-                id: "c1",
-                name: "backend",
-                kind: "public",
-                members: ["alice"],
-                unread: 0,
-              },
-            ],
-          }
-        : req.op === "read"
-          ? {
-              messages: req.thread
-                ? req.after === "0"
-                  ? [message, ...replies]
-                  : [last]
-                : [message],
-            }
-          : {},
+      req.op === "read" ? { messages: [message, reply] } : original(req),
     );
     render(() => <App />);
-    fireEvent.click(await screen.findByText("Reply in thread"));
-    fireEvent.click(await screen.findByText("Load more replies"));
-    expect(await screen.findByText("Additional reply")).toBeTruthy();
-    Events.current.onmessage?.();
-    await waitFor(() =>
-      expect(
-        vi
-          .mocked(action)
-          .mock.calls.filter(([r]) => r.thread === "1" && r.after === "100")
-          .length,
-      ).toBeGreaterThan(1),
+    await screen.findByText("Second");
+    expect(screen.getByText("<img src=x>")).toBeTruthy();
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    fireEvent.click(screen.getAllByText("Reply")[1]);
+    expect(document.querySelector(".reply-preview")?.textContent).toBe(
+      "Alice Second",
     );
-    expect(screen.getByText("Additional reply")).toBeTruthy();
+    const input = screen.getByLabelText("Write a reply") as HTMLTextAreaElement;
+    fireEvent.input(input, { target: { value: "Third" } });
+    fireEvent.submit(input.form!);
+    await screen.findByLabelText("Write a message");
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({
+        op: "send",
+        channel: "c1",
+        text: "Third",
+        reply_to: "2",
+      }),
+    );
   });
-  it("closes a thread when its root has expired", async () => {
-    render(() => <App />);
-    await screen.findByText("Hello");
-    fireEvent.click(screen.getByText("Reply in thread"));
-    await waitFor(() => expect(screen.getByText("Thread")).toBeTruthy());
+  it("keeps the live feed when a linked message falls off the latest page", async () => {
+    history.replaceState(null, "", "#/channel/c1/message/1");
+    const original = vi.mocked(action).getMockImplementation()!;
+    const items = Array.from({ length: 101 }, (_, index) => ({
+      ...message,
+      id: String(index + 1),
+      text: "Message " + (index + 1),
+    }));
+    let offset = 0;
     vi.mocked(action).mockImplementation(async (req) =>
-      req.op === "state"
+      req.op === "read"
         ? {
-            me,
-            participants: [me],
-            channels: [
-              {
-                id: "c1",
-                name: "backend",
-                kind: "public",
-                members: ["alice"],
-                unread: 0,
-              },
-            ],
+            messages: req.before
+              ? [message]
+              : items.slice(offset, offset + 100),
           }
-        : { messages: [] },
+        : original(req),
     );
+    render(() => <App />);
+    await screen.findByText("Message 1");
+    offset++;
     Events.current.onmessage?.();
-    await waitFor(() => expect(screen.queryByText("Thread")).toBeNull());
-    expect(location.hash).toBe("#/channel/c1");
+    await screen.findByText("Message 101");
+    expect(screen.queryByText("Jump to latest messages")).toBeNull();
+    const input = screen.getByLabelText(
+      "Write a message",
+    ) as HTMLTextAreaElement;
+    fireEvent.input(input, { target: { value: "Sent" } });
+    fireEvent.submit(input.form!);
+    await waitFor(() => expect(location.hash).toBe("#/channel/c1"));
+  });
+  it("keeps the reply target and its draft through a transient read failure", async () => {
+    render(() => <App />);
+    fireEvent.click(await screen.findByText("Reply"));
+    const input = screen.getByLabelText("Write a reply") as HTMLTextAreaElement;
+    fireEvent.input(input, { target: { value: "My reply" } });
+    const original = vi.mocked(action).getMockImplementation()!;
+    vi.mocked(action).mockImplementation(async (req) => {
+      if (req.op === "read") throw new Error("Offline");
+      return original(req);
+    });
+    Events.current.onmessage?.();
+    await screen.findByText("Offline");
+    expect(screen.getByLabelText("Write a reply")).toBe(input);
+    vi.mocked(action).mockImplementation(original);
+    fireEvent.submit(input.form!);
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({ op: "send", text: "My reply", reply_to: "1" }),
+    );
+  });
+  it("scrolls to the quoted message even when the link is already open", async () => {
+    const original = vi.mocked(action).getMockImplementation()!;
+    const reply = {
+      ...message,
+      id: "2",
+      text: "Followup",
+      reply_to: "1",
+      quote: { author_id: "alice", text: "Hello" },
+    };
+    vi.mocked(action).mockImplementation(async (req) =>
+      req.op === "read" ? { messages: [message, reply] } : original(req),
+    );
+    render(() => <App />);
+    const link = await screen.findByRole("link");
+    const target = screen.getAllByRole("article")[0];
+    target.scrollIntoView = vi.fn();
+    fireEvent.click(link);
+    await waitFor(() => expect(target.scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(location.hash).toBe("#/channel/c1/message/1");
+    fireEvent.click(link);
+    await waitFor(() => expect(target.scrollIntoView).toHaveBeenCalledTimes(2));
+  });
+  it("keeps a reply readable when the quoted message has expired", async () => {
+    const original = vi.mocked(action).getMockImplementation()!;
+    vi.mocked(action).mockImplementation(async (req) =>
+      req.op === "read"
+        ? { messages: [{ ...message, id: "2", reply_to: "1" }] }
+        : original(req),
+    );
+    render(() => <App />);
+    await screen.findByText("Original message unavailable");
+    expect(screen.getByText("Hello")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
   });
   it("acknowledges a notification explicitly", async () => {
     render(() => <App />);
@@ -496,7 +558,7 @@ it("separates profile and channel editors and restores the saved status", async 
   ).toBe("");
 });
 
-it("closes the thread and clears archived channel content before selecting another channel", async () => {
+it("cancels the reply and clears archived channel content before selecting another channel", async () => {
   let archived = false;
   vi.stubGlobal("confirm", () => true);
   vi.mocked(action).mockImplementation(async (req) => {
@@ -541,16 +603,16 @@ it("closes the thread and clears archived channel content before selecting anoth
     return {};
   });
   render(() => <App />);
-  fireEvent.click(await screen.findByText("Reply in thread"));
-  await screen.findByText("Thread");
+  fireEvent.click(await screen.findByText("Reply"));
+  await screen.findByLabelText("Cancel reply");
   fireEvent.click(screen.getByLabelText("Channel settings"));
   fireEvent.click(screen.getByText("Archive channel"));
   await screen.findByText("Another channel");
   expect(screen.queryByText("Hello")).toBeNull();
-  expect(screen.queryByText("Thread")).toBeNull();
+  expect(screen.queryByLabelText("Cancel reply")).toBeNull();
 });
 
-it("opens a notification root even when the visible page is newer", async () => {
+it("opens a notification message even when the visible page is newer", async () => {
   vi.mocked(action).mockImplementation(async (req) => {
     if (req.op === "state")
       return {
@@ -569,9 +631,14 @@ it("opens a notification root even when the visible page is newer", async () => 
       };
     if (req.op === "read")
       return {
-        messages: req.thread
-          ? [message]
-          : [{ ...message, id: "201", text: "Recent message" }],
+        messages:
+          req.before === "2"
+            ? [message]
+            : Array.from({ length: 100 }, (_, i) => ({
+                ...message,
+                id: String(i + 201),
+                text: i === 0 ? "Recent message" : String(i),
+              })),
       };
     return {};
   });
@@ -579,11 +646,12 @@ it("opens a notification root even when the visible page is newer", async () => 
   await screen.findByText("Recent message");
   fireEvent.click(screen.getByText("Inbox"));
   fireEvent.click(await screen.findByText("Open"));
-  await screen.findByText("Thread");
-  expect(screen.getByText("Hello")).toBeTruthy();
+  await screen.findByText("Hello");
+  fireEvent.click(screen.getByText("Jump to latest messages"));
+  await screen.findByText("Recent message");
 });
 
-it("lets a nonmember view a public thread without a reply composer on mobile", async () => {
+it("lets a nonmember view public messages without a reply composer on mobile", async () => {
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: 390,
@@ -609,10 +677,9 @@ it("lets a nonmember view a public thread without a reply composer on mobile", a
   );
   render(() => <App />);
   fireEvent.click(await screen.findByRole("button", { name: /news/ }));
-  fireEvent.click(await screen.findByRole("button", { name: "View thread" }));
-  expect(screen.getByText("Thread")).toBeTruthy();
-  expect(screen.getByText("0 replies")).toBeTruthy();
-  expect(screen.queryByLabelText("Reply in thread")).toBeNull();
+  await screen.findByText("Hello");
+  expect(screen.queryByText("Reply")).toBeNull();
+  expect(screen.queryByLabelText("Write a message")).toBeNull();
 });
 
 it("keeps expanded metadata open when a refresh returns the same post", async () => {
@@ -756,25 +823,31 @@ it("displays a one-day workspace retention policy in the singular", async () => 
 });
 
 describe("Conversation labels", () => {
-  it("applies a saved label to the open thread without waiting for SSE", async () => {
-    history.replaceState(null, "", "#/channel/c1/thread/1");
+  it("can edit a reply's labels without modifying the quoted message", async () => {
+    const original = vi.mocked(action).getMockImplementation()!;
+    const reply = { ...message, id: "2", reply_to: "1", text: "Reply here" };
+    let labels: Record<string, string> | undefined;
+    vi.mocked(action).mockImplementation(async (req) => {
+      if (req.op === "read")
+        return { messages: [message, { ...reply, labels }] };
+      if (req.op === "label") labels = req.labels;
+      return original(req);
+    });
     render(() => <App />);
-    await screen.findByLabelText("Close thread");
-    Events.current.onerror?.();
-    const thread = document.querySelector(".thread")!;
-    fireEvent.click(thread.querySelector(".message-labels")!);
+    await screen.findByText("Reply here");
+    fireEvent.click(screen.getAllByText("Labels")[1]);
     fireEvent.input(screen.getByLabelText("Label key 1"), {
       target: { value: "area" },
     });
     fireEvent.input(screen.getByLabelText("Label value 1"), {
       target: { value: "web" },
     });
-    vi.mocked(action).mockResolvedValueOnce({
-      message: { ...message, labels: { area: "web" } },
-    });
     fireEvent.click(screen.getByText("Save labels"));
     await waitFor(() =>
-      expect(thread.querySelector(".label-chip")?.textContent).toBe("area=web"),
+      expect(
+        screen.getAllByRole("article")[1].querySelector(".label-chip")
+          ?.textContent,
+      ).toBe("area=web"),
     );
   });
 
@@ -803,10 +876,9 @@ describe("Conversation labels", () => {
         label_filters: ["area=A & B=x", "priority"],
       }),
     );
-    fireEvent.click(screen.getByText("Reply in thread"));
-    await screen.findByText("Thread");
-    expect(location.hash).toBe("#/channel/c1/thread/1" + query);
-    fireEvent.click(screen.getByLabelText("Close thread"));
+    fireEvent.click(screen.getByText("Reply"));
+    await screen.findByLabelText("Cancel reply");
+    fireEvent.click(screen.getByLabelText("Cancel reply"));
     expect(location.hash).toBe("#/channel/c1" + query);
     fireEvent.click(screen.getByText("Clear filters"));
     expect(location.hash).toBe("#/channel/c1");
@@ -851,11 +923,7 @@ describe("Conversation labels", () => {
     );
     fireEvent.click(screen.getByLabelText("Channel settings"));
     expect(
-      (
-        screen.getByText(
-          "Mark channel and threads as read",
-        ) as HTMLButtonElement
-      ).disabled,
+      (screen.getByText("Mark channel as read") as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 

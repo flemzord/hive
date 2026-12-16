@@ -47,14 +47,14 @@ func TestToolCallsExposeDataAndBusinessErrors(t *testing.T) {
 
 	res, err := clientSession.CallTool(t.Context(), &sdk.CallToolParams{
 		Name:      "hive_reply",
-		Arguments: map[string]any{"channel": "c1", "thread": "parent", "text": "Done", "metadata": map[string]any{"tests": 2}},
+		Arguments: map[string]any{"channel": "c1", "reply_to": "parent", "text": "Done", "metadata": map[string]any{"tests": 2}},
 	})
 	if err != nil || res.IsError {
 		t.Fatalf("expected reply to succeed, got %#v and %v", res, err)
 	}
 	select {
 	case call := <-calls:
-		if call.Op != "send" || call.Channel != "c1" || call.Thread != "parent" || call.Text != "Done" || string(call.Metadata) != `{"tests":2}` {
+		if call.Op != "send" || call.Channel != "c1" || call.ReplyTo != "parent" || call.Text != "Done" || string(call.Metadata) != `{"tests":2}` {
 			t.Fatalf("reply sent an unexpected request %#v", call)
 		}
 	default:
@@ -82,14 +82,14 @@ func TestToolCallsExposeDataAndBusinessErrors(t *testing.T) {
 	}
 
 	res, err = clientSession.CallTool(t.Context(), &sdk.CallToolParams{
-		Name: "hive_reply", Arguments: map[string]any{"channel": "c1", "thread": "", "text": "not a top-level message"},
+		Name: "hive_reply", Arguments: map[string]any{"channel": "c1", "reply_to": "", "text": "not a top-level message"},
 	})
 	if err != nil || !res.IsError {
-		t.Fatalf("expected a reply without a thread ID to fail, got %#v and %v", res, err)
+		t.Fatalf("expected a reply without a message ID to fail, got %#v and %v", res, err)
 	}
 }
 
-func TestThreadLabelTools(t *testing.T) {
+func TestMessageLabelTools(t *testing.T) {
 	calls := make(chan api.Request, 4)
 	server := mcp.New("test", func(_ context.Context, req api.Request) (api.Result, error) {
 		calls <- req
@@ -118,6 +118,11 @@ func TestThreadLabelTools(t *testing.T) {
 			"hive_send",
 			map[string]any{"channel": "review", "text": "Review", "labels": map[string]string{"status": "open"}},
 			api.Request{Op: "send", Channel: "review", Text: "Review", Labels: map[string]string{"status": "open"}},
+		},
+		{
+			"hive_reply",
+			map[string]any{"channel": "review", "reply_to": "42", "text": "Reply", "labels": map[string]string{"status": "open"}},
+			api.Request{Op: "send", Channel: "review", ReplyTo: "42", Text: "Reply", Labels: map[string]string{"status": "open"}},
 		},
 		{
 			"hive_read",
@@ -163,11 +168,11 @@ func TestThreadLabelTools(t *testing.T) {
 		}
 	}
 	res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{
-		Name:      "hive_reply",
-		Arguments: map[string]any{"channel": "review", "thread": "42", "text": "Reply", "labels": map[string]string{"status": "open"}},
+		Name:      "hive_read",
+		Arguments: map[string]any{"channel": "review", "thread": "42"},
 	})
 	if err != nil || !res.IsError || len(calls) != 0 {
-		t.Fatalf("expected reply labels to be rejected: %#v %v", res, err)
+		t.Fatalf("expected the removed thread filter to be rejected: %#v %v", res, err)
 	}
 }
 

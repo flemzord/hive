@@ -46,7 +46,7 @@ func checkLabels(values map[string]string, absent []string) error {
 	return nil
 }
 
-// Match on the root before applying the message cursor and page limit.
+// Match on each message before applying the message cursor and page limit.
 // Repeated values for a key are alternatives. A bare key accepts any value.
 func filterGroups(filters []string) (map[string][]string, error) {
 	if len(filters) > maxLabels {
@@ -74,7 +74,7 @@ func labelFilterSQL(values map[string][]string) (string, []any) {
 	var query strings.Builder
 	var args []any
 	for _, k := range slices.Sorted(maps.Keys(values)) {
-		query.WriteString(" AND EXISTS (SELECT 1 FROM thread_labels l WHERE l.root=CASE WHEN m.parent=0 THEN m.id ELSE m.parent END AND l.key=?")
+		query.WriteString(" AND EXISTS (SELECT 1 FROM thread_labels l WHERE l.root=m.id AND l.key=?")
 		args = append(args, k)
 		if vs := values[k]; !slices.Contains(vs, "") {
 			query.WriteString(" AND l.value IN (?" + strings.Repeat(",?", len(vs)-1) + ")")
@@ -102,18 +102,15 @@ func (c *command) labelOperation(ch conversation, r api.Request) (api.Result, er
 	}
 	id, err := bound(r.Message)
 	if err != nil || id == 0 {
-		return out, invalid("expected a thread root ID")
+		return out, invalid("expected a message ID")
 	}
 	var m storedMessage
-	err = c.row("SELECT "+messageColumns+" FROM messages m WHERE m.conversation=? AND m.id=?", ch.v.ID, id).Scan(m.columns()...)
+	err = c.row(selectMessages+" WHERE m.conversation=? AND m.id=?", ch.v.ID, id).Scan(m.columns()...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, missing()
 	}
 	if err != nil {
 		return out, err
-	}
-	if m.parent != 0 {
-		return out, invalid("labels belong to the thread root")
 	}
 	if r.Op == "label_history" {
 		rows, err := c.rows("SELECT id,actor,key,old_value,new_value,created FROM label_history WHERE root=? ORDER BY id DESC LIMIT ?", id, maxLabelHistory)

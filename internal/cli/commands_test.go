@@ -77,10 +77,10 @@ func TestReplyAndWaitUseSessionAndStableJSON(t *testing.T) {
 		return &connection{do: func(ctx context.Context, req api.Request) (api.Result, error) {
 			switch req.Op {
 			case "send":
-				if req.Channel != "backend" || req.Thread != "m1" || req.Text != "Done" || string(req.Metadata) != `{"tests":2}` {
+				if req.Channel != "backend" || req.ReplyTo != "m1" || req.Text != "Done" || string(req.Metadata) != `{"tests":2}` {
 					t.Fatalf("unexpected reply request %#v", req)
 				}
-				return api.Result{Message: &api.Message{ID: "m2", Thread: "m1"}}, nil
+				return api.Result{Message: &api.Message{ID: "m2", ReplyTo: "m1", Quote: &api.Quote{AuthorID: "alice", Text: "Ready?"}}}, nil
 			case "wait":
 				deadline, hasDeadline := ctx.Deadline()
 				if req.TimeoutMS != 250 || !req.Mentions || !hasDeadline || time.Until(deadline) <= 250*time.Millisecond {
@@ -95,7 +95,8 @@ func TestReplyAndWaitUseSessionAndStableJSON(t *testing.T) {
 	}
 	out, err := execute(t, connect, "reply", "#backend", "m1", "Done", "--metadata", `{"tests":2}`)
 	var result api.Result
-	if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.Message == nil || result.Message.ID != "m2" {
+	if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.Message == nil || result.Message.ID != "m2" ||
+		result.Message.ReplyTo != "m1" || result.Message.Quote == nil || *result.Message.Quote != (api.Quote{AuthorID: "alice", Text: "Ready?"}) {
 		t.Fatalf("expected the reply in JSON, got %q and %v", out, err)
 	}
 	out, err = execute(t, connect, "wait", "--mentions", "--timeout", "250ms")
@@ -125,13 +126,13 @@ func TestWatchProducesOneJSONValuePerEvent(t *testing.T) {
 	}
 }
 
-func TestReplyRequiresThreadBeforeContactingHive(t *testing.T) {
+func TestReplyRequiresMessageIDBeforeContactingHive(t *testing.T) {
 	out, err := execute(t, func(string, string, api.Session) (cli.Connection, error) {
-		t.Fatal("a reply without a thread ID must not contact Hive")
+		t.Fatal("a reply without a message ID must not contact Hive")
 		return nil, nil
 	}, "--server", "https://hive.example", "--human", "reply", "backend", "", "not a top-level message")
-	if err == nil || !strings.Contains(err.Error(), "thread") || out != "" {
-		t.Fatalf("expected a missing thread ID error, got %q and %v", out, err)
+	if err == nil || !strings.Contains(err.Error(), "message ID") || out != "" {
+		t.Fatalf("expected a missing message ID error, got %q and %v", out, err)
 	}
 }
 

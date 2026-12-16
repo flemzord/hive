@@ -10,7 +10,6 @@ import {
   Show,
 } from "solid-js";
 import {
-  ArrowLeft,
   Search,
   Archive,
   ListFilter,
@@ -60,10 +59,11 @@ export default function App() {
   // Merge by message ID to retain focus, text selection and expanded metadata
   // when a server event refreshes the same page of history.
   const [messages, setMessages] = createStore<Message[]>([]);
-  const [thread, setThread] = createSignal<Message>();
-  const [threadMessages, setThreadMessages] = createStore<Message[]>([]);
+  const [replyingTo, setReplyingTo] = createSignal<Message>();
+  const [linked, setLinked] = createSignal<string>();
+  const [hasNewer, setHasNewer] = createSignal(false);
+  let scrollToLink = false;
   const [hasOlder, setHasOlder] = createSignal(false);
-  const [threadMore, setThreadMore] = createSignal(false);
   const [filters, setFilters] = createSignal<string[]>([]);
   const [labelTarget, setLabelTarget] = createSignal<Message>();
   const channelFilters = () => (filters().length ? filters() : undefined);
@@ -73,12 +73,10 @@ export default function App() {
   const [mobile, setMobile] = createSignal(false);
   const [connected, setConnected] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
-  let threadPanel: HTMLDivElement | undefined;
   let historyPanel: HTMLDivElement | undefined;
   let initialized = false;
   let readGeneration = 0;
   let stateGeneration = 0;
-  let threadGeneration = 0;
   const people = () => state().participants || [];
   const channels = () => state().channels || [];
   const byID = createMemo(() => new Map(people().map((p) => [p.id, p])));
@@ -125,6 +123,7 @@ export default function App() {
     const generation = ++readGeneration;
     const wanted = Math.max(100, messages.length);
     try {
+      const target = linked();
       const result = await action({
         op: "read",
         channel: id,
@@ -132,6 +131,24 @@ export default function App() {
         label_filters: channelFilters(),
       });
       let page = result.messages || [];
+      let newer = false;
+      // Jump directly to an old permalink without walking every intervening page.
+      if (
+        target &&
+        (scrollToLink || hasNewer()) &&
+        page.length === 100 &&
+        BigInt(page[0].id) > BigInt(target)
+      ) {
+        const previous = await action({
+          op: "read",
+          channel: id,
+          label_filters: channelFilters(),
+          before: String(BigInt(target) + 1n),
+          limit: 100,
+        });
+        page = previous.messages || [];
+        newer = true;
+      }
       let latest = page;
       while (
         latest.length < wanted &&
@@ -157,7 +174,19 @@ export default function App() {
           el.scrollHeight - el.scrollTop - el.clientHeight < 72;
         setMessages(reconcile(latest));
         setHasOlder(page.length === 100);
-        if (el && stick)
+        setHasNewer(newer);
+        if (target && scrollToLink) {
+          scrollToLink = false;
+          if (!latest.some((m) => m.id === target))
+            setError("This message is no longer available.");
+          else
+            queueMicrotask(() => {
+              if (el === historyPanel && target === linked())
+                el?.querySelector(".active-message")?.scrollIntoView?.({
+                  block: "center",
+                });
+            });
+        } else if (el && stick)
           queueMicrotask(() => {
             if (el === historyPanel) el.scrollTop = el.scrollHeight;
           });
@@ -165,13 +194,6 @@ export default function App() {
     } catch (e) {
       if (generation === readGeneration) {
         setMessages(reconcile([]));
-        resetThread();
-        if (selected())
-          history.replaceState(
-            null,
-            "",
-            channelHash(selected(), undefined, filters()),
-          );
         setError((e as Error).message);
       }
     }
@@ -181,12 +203,19 @@ export default function App() {
     setError("");
     try {
       const result = await action(req);
-      if (
-        req.op === "label" &&
-        result.message &&
-        result.message.id === thread()?.id
-      )
-        setThread(result.message);
+      if (req.op === "send" && req.channel === selected() && linked()) {
+        history.replaceState(
+          null,
+          "",
+          channelHash(selected(), undefined, filters()),
+        );
+        setLinked(undefined);
+        scrollToLink = false;
+        if (hasNewer()) {
+          setMessages(reconcile([]));
+          setHasNewer(false);
+        }
+      }
       after?.(result);
       await refresh();
       if (selected()) await read();
@@ -198,35 +227,28 @@ export default function App() {
       setBusy(false);
     }
   }
-  function resetThread() {
-    ++threadGeneration;
-    setThread(undefined);
-    setThreadMessages(reconcile([]));
-    setThreadMore(false);
-  }
-  function showChannel(id: string, root?: string, labels: string[] = []) {
+  function showChannel(id: string, message?: string, labels: string[] = []) {
+    if (id !== selected()) setReplyingTo(undefined);
     if (
       id !== selected() ||
+      hasNewer() ||
       JSON.stringify(labels) !== JSON.stringify(filters())
     ) {
       ++readGeneration;
       setMessages(reconcile([]));
       setHasOlder(false);
-      batch(() => {
-        setSelected(id);
-        setFilters(labels);
-      });
+      setHasNewer(false);
     }
-    resetThread();
-    setView("conversation");
-    if (root) {
-      setThread(messages.find((m) => m.id === root));
-      void openThread(id, root);
-    }
+    scrollToLink = !!message;
+    batch(() => {
+      setSelected(id);
+      setLinked(message);
+      setFilters(labels);
+      setView("conversation");
+    });
   }
-  function navigate(hash: string, replace = false) {
-    if (location.hash !== hash)
-      history[replace ? "replaceState" : "pushState"](null, "", hash);
+  function navigate(hash: string) {
+    if (location.hash !== hash) history.pushState(null, "", hash);
     restoreLocation();
   }
   function selectDefault() {
@@ -250,14 +272,14 @@ export default function App() {
       showChannel("");
       setView(route.view);
     } else if (route && channels().some((c) => c.id === route.channel)) {
-      showChannel(route.channel, route.thread, route.filters);
+      showChannel(route.channel, route.message, route.filters);
     } else {
       showChannel("");
       setError("This conversation is unavailable or you don't have access.");
     }
   }
-  function selectChannel(id: string, root?: string) {
-    navigate(channelHash(id, root));
+  function selectChannel(id: string, message?: string) {
+    navigate(channelHash(id, message));
   }
   function applyFilters(labels: string[]) {
     navigate(channelHash(selected(), undefined, labels));
@@ -271,54 +293,6 @@ export default function App() {
   function editLabels(message: Message) {
     setLabelTarget(message);
     setDialog("labels");
-  }
-  function closeThread(replace = false) {
-    if (selected())
-      navigate(channelHash(selected(), undefined, filters()), replace);
-  }
-  async function openThread(channelId: string, rootId: string) {
-    const generation = ++threadGeneration;
-    const wanted = threadMessages.some((m) => m.id === rootId)
-      ? Math.max(100, threadMessages.length)
-      : 100;
-    try {
-      const result = await action({
-        op: "read",
-        channel: channelId,
-        thread: rootId,
-        limit: 100,
-        after: "0",
-      });
-      if (selected() !== channelId || generation !== threadGeneration) return;
-      let page = result.messages || [];
-      let list = page;
-      const root = list.find((m) => m.id === rootId);
-      if (!root) throw new Error("This thread is no longer available.");
-      while (
-        list.length < wanted &&
-        page.length === 100 &&
-        generation === threadGeneration &&
-        selected() === channelId
-      ) {
-        const next = await action({
-          op: "read",
-          channel: channelId,
-          thread: rootId,
-          after: list[list.length - 1].id,
-          limit: 100,
-        });
-        page = next.messages || [];
-        list = [...list, ...page];
-      }
-      if (selected() !== channelId || generation !== threadGeneration) return;
-      setThreadMessages(reconcile(list));
-      setThreadMore(page.length === 100);
-      setThread(root);
-    } catch (e) {
-      if (selected() !== channelId || generation !== threadGeneration) return;
-      closeThread(true);
-      setError((e as Error).message);
-    }
   }
   async function older() {
     const first = messages[0];
@@ -347,33 +321,6 @@ export default function App() {
       setError((e as Error).message);
     }
   }
-  async function moreReplies() {
-    const root = thread();
-    const last = threadMessages.at(-1);
-    const channelId = selected();
-    if (!root || !last) return;
-    const generation = ++threadGeneration;
-    try {
-      const result = await action({
-        op: "read",
-        channel: channelId,
-        thread: root.id,
-        after: last.id,
-        limit: 100,
-      });
-      if (
-        selected() !== channelId ||
-        thread()?.id !== root.id ||
-        generation !== threadGeneration
-      )
-        return;
-      const list = result.messages || [];
-      setThreadMessages(reconcile([...threadMessages, ...list]));
-      setThreadMore(list.length === 100);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
   // Only selection changes trigger an initial load. A read also consults
   // pagination state; tracking it here would recursively refetch the channel.
   createEffect(
@@ -395,7 +342,6 @@ export default function App() {
       void refresh();
       if (selected()) {
         void read();
-        if (thread()) void openThread(selected(), thread()!.id);
       }
     }
     source.onerror = () => setConnected(false);
@@ -434,7 +380,7 @@ export default function App() {
           setMobile(false);
           return;
         }
-        if (thread()) closeThread();
+        setReplyingTo(undefined);
       }
     };
     window.addEventListener("keydown", key);
@@ -452,22 +398,6 @@ export default function App() {
             ?.focus();
       });
   });
-  const roots = createMemo(() => messages.filter((m) => !m.thread));
-  const repliesByRoot = createMemo(() => {
-    const groups = new Map<string, Message[]>();
-    for (const message of messages) {
-      if (!message.thread) continue;
-      const group = groups.get(message.thread);
-      if (group) group.push(message);
-      else groups.set(message.thread, [message]);
-    }
-    return groups;
-  });
-  const openReplies = createMemo(() =>
-    threadMessages.filter((m) => m.thread === thread()?.id && m.thread),
-  );
-  const replies = (id: string) =>
-    thread()?.id === id ? openReplies() : repliesByRoot().get(id) || [];
   const scheduleRead = createReadSync(
     () => {
       const activeChannel = channel();
@@ -476,9 +406,8 @@ export default function App() {
       return {
         channel: activeChannel,
         notifications: state().notifications,
-        latest: filters().length ? undefined : messages.at(-1),
+        latest: hasNewer() || filters().length ? undefined : messages.at(-1),
         channelPanel: historyPanel,
-        threadPanel: thread() ? threadPanel : undefined,
       };
     },
     refresh,
@@ -486,7 +415,14 @@ export default function App() {
   );
   createEffect(
     on(
-      [state, selected, dialog, mobile, roots, thread, openReplies],
+      [
+        state,
+        selected,
+        dialog,
+        mobile,
+        () => messages.map((m) => m.id),
+        replyingTo,
+      ],
       scheduleRead,
     ),
   );
@@ -593,7 +529,7 @@ export default function App() {
           <ThemeShortcut theme={theme} />
         </div>
       </aside>
-      <main class="main" classList={{ "thread-open": !!thread() }}>
+      <main class="main">
         <header class="topbar">
           <button
             class="icon-button mobile-menu"
@@ -630,10 +566,9 @@ export default function App() {
               <div>
                 <h1>{channelName()}</h1>
                 <p>
-                  {channel()?.kind === "private"
-                    ? "Private channel"
-                    : "Public channel"}{" "}
-                  · {members().length}{" "}
+                  {channel()?.kind === "private" ? "Private" : "Public"}
+                  <span class="channel-word"> channel</span> ·{" "}
+                  {members().length}{" "}
                   {members().length === 1 ? "member" : "members"}
                   <Show when={active() && !channel()?.archived}>
                     <span class="presence-count"> · {active()} online</span>
@@ -655,7 +590,7 @@ export default function App() {
                 aria-label="Filter by label"
                 onClick={() => setDialog("filters")}
               >
-                <ListFilter size={17} />
+                <ListFilter size={16} />
               </button>
               <CopyLink
                 hash={channelHash(selected(), undefined, filters())}
@@ -720,7 +655,7 @@ export default function App() {
                               }
                             >
                               <span>{filter}</span>
-                              <X size={12} />
+                              <X size={16} />
                             </button>
                           )}
                         </For>
@@ -756,7 +691,7 @@ export default function App() {
                           <p>
                             {channel()?.archived
                               ? "This channel is archived. Its history remains available."
-                              : "Replies are grouped into threads."}
+                              : "Replies quote the original message here in the channel."}
                           </p>
                           <Show
                             when={
@@ -782,48 +717,45 @@ export default function App() {
                         </button>
                       </Show>
                       <Show
-                        when={roots().length}
+                        when={messages.length}
                         fallback={
                           <div class="empty">
                             <strong>
-                              {messages.length
-                                ? "Earlier messages"
-                                : filters().length
-                                  ? "No matching threads"
-                                  : "No messages yet"}
+                              {filters().length
+                                ? "No matching messages"
+                                : "No messages yet"}
                             </strong>
-                            {messages.length
-                              ? "Load earlier messages to find the start of these threads."
-                              : filters().length
-                                ? "Change or clear the label filters."
-                                : "Start the conversation with your team."}
+                            {filters().length
+                              ? "Change or clear the label filters."
+                              : "Start the conversation with your team."}
                           </div>
                         }
                       >
-                        <For each={roots()}>
+                        <For each={messages}>
                           {(m) => (
                             <MessageRow
                               message={m}
                               editLabels={editLabels}
                               filter={addFilter}
-                              active={thread()?.id === m.id}
+                              active={linked() === m.id}
                               canReply={writable()}
                               person={person}
-                              replies={replies}
-                              open={(message) =>
-                                navigate(
-                                  channelHash(
-                                    selected(),
-                                    message.id,
-                                    filters(),
-                                  ),
-                                )
-                              }
+                              reply={setReplyingTo}
+                              openMessage={selectChannel}
+                              onError={setError}
                             />
                           )}
                         </For>
                       </Show>
                     </div>
+                    <Show when={hasNewer()}>
+                      <button
+                        class="text-button"
+                        onClick={() => applyFilters(filters())}
+                      >
+                        Jump to latest messages
+                      </button>
+                    </Show>
                     <Show when={writable()}>
                       <Show when={selected()} keyed>
                         {(id) => (
@@ -831,6 +763,9 @@ export default function App() {
                             participants={members()}
                             listening={listening()}
                             channelId={id}
+                            replyingTo={replyingTo()}
+                            cancelReply={() => setReplyingTo(undefined)}
+                            person={person}
                             channelName={channelName()}
                             busy={busy()}
                             onError={setError}
@@ -841,79 +776,6 @@ export default function App() {
                     </Show>
                   </Show>
                 </div>
-                <Show when={thread()}>
-                  {(t) => (
-                    <aside class="thread">
-                      <div class="panel-head">
-                        <div class="thread-title">
-                          <strong>Thread</strong>
-                          <span class="reply-count">
-                            {openReplies().length}
-                            {threadMore() ? "+" : ""}{" "}
-                            {openReplies().length === 1 ? "reply" : "replies"}
-                          </span>
-                          <span class="thread-channel">{channelName()}</span>
-                        </div>
-                        <CopyLink
-                          hash={channelHash(selected(), t().id, filters())}
-                          label="Copy thread link"
-                          onError={setError}
-                        />
-                        <button
-                          class="icon-button thread-close"
-                          aria-label="Close thread"
-                          onClick={() => closeThread()}
-                        >
-                          <ArrowLeft class="back-icon" size={16} />
-                          <X class="close-icon" size={16} />
-                        </button>
-                      </div>
-                      <div class="history" ref={threadPanel}>
-                        <MessageRow
-                          message={t()}
-                          editLabels={editLabels}
-                          filter={addFilter}
-                          threaded
-                          person={person}
-                          replies={replies}
-                          open={() => {}}
-                        />
-                        <For each={replies(t().id)}>
-                          {(m) => (
-                            <MessageRow
-                              message={m}
-                              threaded
-                              person={person}
-                              replies={replies}
-                              open={() => {}}
-                            />
-                          )}
-                        </For>
-                        <Show when={threadMore()}>
-                          <button class="button" onClick={moreReplies}>
-                            Load more replies
-                          </button>
-                        </Show>
-                      </div>
-                      <Show when={writable()}>
-                        <Show when={t().id} keyed>
-                          {(id) => (
-                            <Composer
-                              participants={members()}
-                              listening={listening()}
-                              threadId={id}
-                              channelId={selected()}
-                              channelName={channelName()}
-                              busy={busy()}
-                              onError={setError}
-                              send={run}
-                            />
-                          )}
-                        </Show>
-                      </Show>
-                    </aside>
-                  )}
-                </Show>
               </Show>
               <Show when={view() === "inbox"}>
                 <InboxView
@@ -959,7 +821,7 @@ export default function App() {
             aria-modal="true"
             aria-label={
               dialog() === "labels"
-                ? "Thread labels"
+                ? "Message labels"
                 : dialog() === "filters"
                   ? "Filter by label"
                   : dialog() === "quick"
@@ -1024,7 +886,9 @@ export default function App() {
                   channel={current()}
                   title={channelName()}
                   lastMessage={
-                    filters().length ? undefined : messages.at(-1)?.id
+                    filters().length || hasNewer()
+                      ? undefined
+                      : messages.at(-1)?.id
                   }
                   writable={writable()}
                   canManage={canManage()}

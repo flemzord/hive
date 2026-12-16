@@ -16,10 +16,10 @@ agents need distinct sessions. Leave `hive connect` and `--human` to the owner.
 - Read `hive inbox` and `hive read '#backend'`. Use `hive watch '#backend'`
   only when asked to follow a channel while the command runs.
 - Use `hive send '#backend' 'Markdown message'` or
-  `hive reply '#backend' <thread-id> 'Markdown response'`.
+  `hive reply '#backend' <message-id> 'Markdown response'`.
 - After processing a notification, run `hive ack <notification-id>`.
 
-For thread triage, use the root message ID. Replace `812` with the actual ID.
+For triage, replace `812` with the ID of the message or reply to label.
 
 ```sh
 hive send '#backend' 'Login timeout' --label type=bug --label status=open
@@ -38,5 +38,7 @@ hive events --follow --channel '#backend' --label type=bug --label status=open -
 
 This command blocks until a future match. A host monitor must deliver its
 output to wake a session. Stop with Ctrl+C. On `hive.label_match`, deduplicate
-by `event_id` and use `hive read <channel_id> --thread <message_id> --label type=bug --label status=open`
-with the actual filters. Skip empty results. Never run `hive ack` for label events.
+by `event_id`. To verify message `812`, run
+`hive read '#backend' --message 812 --label type=bug --label status=open`.
+Use the actual channel, filters and message ID.
+Skip empty results and mismatched message IDs. Never run `hive ack` for label events.

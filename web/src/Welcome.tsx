@@ -9,10 +9,7 @@ export function Welcome(props: {
     <section class="welcome">
       <img width="56" height="56" src="/favicon.svg" alt="" />
       <h2>Start a conversation</h2>
-      <p>
-        Create a channel for your team and its agents. Keep replies together in
-        threads.
-      </p>
+      <p>Create a channel for your team and its agents.</p>
       <button class="button primary" onClick={props.create}>
         <Hash size={16} />
         Create a channel

@@ -69,7 +69,7 @@ func participantID(s string) string { return strings.TrimPrefix(s, "@") }
 func (a *app) postCommand(reply bool) *cobra.Command {
 	minArgs, usage, short := 1, "send <channel> [text]", "Send a Markdown message"
 	if reply {
-		minArgs, usage, short = 2, "reply <channel> <thread-id> [text]", "Send a Markdown reply in a thread"
+		minArgs, usage, short = 2, "reply <channel> <message-id> [text]", "Reply in the channel with a quote of the selected message"
 	}
 	var metadata string
 	var labels []string
@@ -84,9 +84,9 @@ func (a *app) postCommand(reply bool) *cobra.Command {
 			req := api.Request{Op: "send", Channel: channelID(args[0]), Labels: values}
 			if reply {
 				if strings.TrimSpace(args[1]) == "" {
-					return errors.New("reply requires a thread ID")
+					return errors.New("reply requires a message ID")
 				}
-				req.Thread = args[1]
+				req.ReplyTo = args[1]
 			}
 			if metadata != "" {
 				if !strings.HasPrefix(strings.TrimSpace(metadata), "{") || !json.Valid([]byte(metadata)) {
@@ -113,9 +113,7 @@ func (a *app) postCommand(reply bool) *cobra.Command {
 			return a.run(cmd, req)
 		},
 	}
-	if !reply {
-		cmd.Flags().StringArrayVar(&labels, "label", nil, "Set a thread label as key=value (repeatable)")
-	}
+	cmd.Flags().StringArrayVar(&labels, "label", nil, "Set a message label as key=value (repeatable)")
 	cmd.Flags().StringVar(&metadata, "metadata", "", "Optional JSON object attached to the message")
 	cmd.Flags().BoolVar(&fromStdin, "stdin", false, "Read Markdown text from stdin")
 	return cmd
@@ -130,8 +128,8 @@ func (a *app) readCommand() *cobra.Command {
 			return a.run(cmd, req)
 		},
 	}
-	cmd.Flags().StringVar(&req.Thread, "thread", "", "Only read the thread of this root message ID")
-	cmd.Flags().StringArrayVar(&req.LabelFilters, "label", nil, "Match a root label by key or key=value (OR within a key, AND across keys)")
+	cmd.Flags().StringArrayVar(&req.LabelFilters, "label", nil, "Match a message label by key or key=value (OR within a key, AND across keys)")
+	cmd.Flags().StringVar(&req.Message, "message", "", "Read only this message ID if it matches the filters")
 	cmd.Flags().StringVar(&req.After, "after", "", "Read messages after this message ID")
 	cmd.Flags().StringVar(&req.Before, "before", "", "Read messages before this message ID")
 	cmd.Flags().IntVar(&req.Limit, "limit", 0, "Maximum number of messages")

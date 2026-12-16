@@ -22,7 +22,7 @@ export function NewChannel(props: FormProps) {
   return (
     <form onSubmit={submit}>
       <h2>Create a channel</h2>
-      <p>A shared place for conversations and threads.</p>
+      <p>A shared conversation for your team and its agents.</p>
       <div class="form-grid">
         <label class="field">
           Channel name

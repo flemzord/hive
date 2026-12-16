@@ -1,4 +1,4 @@
--- Additive to schema v1. Only a thread root owns mutable labels.
+-- Keep the v1 table and column names. Each message owns its own labels.
 CREATE TABLE IF NOT EXISTS thread_labels (
     root INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     key TEXT NOT NULL,
@@ -17,13 +17,9 @@ CREATE TABLE IF NOT EXISTS label_history (
 );
 CREATE INDEX IF NOT EXISTS label_changes ON label_history(root, id);
 
--- Retention promotes the oldest surviving reply before deleting the root.
--- Carry current state forward, but expire the old audit trail with the root.
-CREATE TRIGGER IF NOT EXISTS promote_thread_labels
-AFTER UPDATE OF parent ON messages WHEN OLD.parent != 0 AND NEW.parent = 0
-BEGIN
-    UPDATE thread_labels SET root=NEW.id WHERE root=OLD.parent;
-END;
+-- Remove obsolete promotion logic from existing v1 databases.
+DROP TRIGGER IF EXISTS promote_thread_labels;
+DROP INDEX IF EXISTS threads;
 
 -- One snapshot pair per atomic edit, independent of the number of listeners.
 CREATE TABLE IF NOT EXISTS label_events (

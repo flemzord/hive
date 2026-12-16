@@ -87,17 +87,6 @@ func (c *command) maintain() error {
 	}
 	for _, p := range due {
 		cutoff := now - p.days*86400000
-		// Materialize the replacement mapping before rewriting parents. Each
-		// surviving thread remains visible as a root without preserving expired text.
-		if err = c.exec(`WITH replacements AS MATERIALIZED (
- SELECT old.id AS old_root, MIN(reply.id) AS new_root
- FROM messages old JOIN messages reply ON reply.parent=old.id AND reply.conversation=old.conversation
- WHERE old.conversation=? AND old.parent=0 AND old.created<=? AND reply.created>?
- GROUP BY old.id)
- UPDATE messages AS m SET parent=CASE WHEN m.id=r.new_root THEN 0 ELSE r.new_root END
- FROM replacements r WHERE m.conversation=? AND m.parent=r.old_root AND m.created>?`, p.id, cutoff, cutoff, p.id, cutoff); err != nil {
-			return err
-		}
 		if err = c.exec("DELETE FROM messages WHERE conversation=? AND created<=?", p.id, cutoff); err != nil {
 			return err
 		}
