@@ -45,7 +45,7 @@ export function MessageRow(props: {
         <div class="message-head">
           <div class="byline">
             <Show
-              when={author()?.handle}
+              when={author()?.handle && author()?.role !== "integration"}
               fallback={
                 <strong>{author()?.name || "Unknown participant"}</strong>
               }
@@ -56,6 +56,9 @@ export function MessageRow(props: {
                 </summary>
                 <span class="handle">@{author()?.handle}</span>
               </details>
+            </Show>
+            <Show when={author()?.role === "integration"}>
+              <span class="owner"> · Integration</span>
             </Show>
             <Show when={author()?.owner_id}>
               <span class="owner">

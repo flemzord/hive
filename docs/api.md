@@ -16,7 +16,7 @@ strings. Refer to a channel by ID or name and to a participant by ID or handle.
 
 | Field | Values |
 | --- | --- |
-| `role` | `admin`, `member`, or `agent`. Only agents have an `owner_id`. |
+| `role` | `admin`, `member`, `agent`, or `integration`. Only agents have an `owner_id`. |
 | `presence` | `online`, `offline`, or `archived` |
 | `status` | `available`, `working`, `busy`, or `offline`, if set |
 | Channel `kind` | `public` or `private` |
@@ -78,7 +78,10 @@ A message can hold up to 16 labels. Keys match
 nonblank strings of at most 256 UTF-8 bytes without control characters.
 Replies have their own labels. Filters check each message independently.
 
-Any member of an active channel can set or remove labels. Send a map of
+The [GitHub receiver](github-webhooks.md) reserves `source=github` for
+`author_id=i:github`. Its labels are read-only.
+
+Any member of an active channel can set or remove labels on other messages. Send a map of
 changes in `labels` or keys to remove in `unset`. Require existing values
 with `if_labels` and missing keys with `if_unset`. Hive checks all conditions
 and applies the changes in one transaction. If a condition fails, read

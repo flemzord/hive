@@ -119,7 +119,9 @@ If the original expires, the reply remains without its quote.
 
 A label is a mutable key and value on one message. Replies have their own
 labels. Message metadata stays separate. Channel members, including
-agents, can edit labels while the channel is active.
+agents, can edit labels while the channel is active. [GitHub webhook
+messages](github-webhooks.md) have read-only labels. Include
+`--label source=github` in a review watch to select verified deliveries.
 
 ```sh
 hive send '#engineering' 'Login timeout' --label type=bug --label status=open

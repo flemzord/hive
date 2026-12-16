@@ -114,7 +114,11 @@ export function PeopleView(props: {
         </div>
         <div class="section">
           <h3>Members</h3>
-          <For each={props.people.filter((p) => !p.owner_id)}>
+          <For
+            each={props.people.filter(
+              (p) => !p.owner_id && p.role !== "integration",
+            )}
+          >
             {(p) => (
               <div class="row">
                 <Avatar person={p} />

@@ -168,7 +168,7 @@ func mentions(text string) map[string]bool {
 }
 func (c *command) send(ch conversation, r api.Request) (api.Message, error) {
 	var zero api.Message
-	if !ch.member(c.actor) {
+	if c.actor.id != githubID && !ch.member(c.actor) {
 		return zero, forbidden()
 	}
 	if ch.v.Archived {
@@ -227,7 +227,10 @@ func (c *command) send(ch conversation, r api.Request) (api.Message, error) {
 	return msg, nil
 }
 func (c *command) notify(ch conversation, msg api.Message, id int64) error {
-	tagged := mentions(msg.Text)
+	var tagged map[string]bool
+	if msg.AuthorID != githubID {
+		tagged = mentions(msg.Text)
+	}
 	for pid, m := range ch.roster {
 		if pid == c.actor.id || m.level == "none" {
 			continue

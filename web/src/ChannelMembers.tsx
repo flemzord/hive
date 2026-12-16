@@ -27,7 +27,10 @@ export function ChannelMembers(props: {
   const isAdmin = (id: string) => props.channel.admins?.includes(id);
   const candidates = createMemo(() =>
     props.people.filter(
-      (p) => p.presence !== "archived" && !members().has(p.id),
+      (p) =>
+        p.role !== "integration" &&
+        p.presence !== "archived" &&
+        !members().has(p.id),
     ),
   );
   const ownerMissing = (p: Participant) =>

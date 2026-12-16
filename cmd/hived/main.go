@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -53,6 +54,7 @@ func main() {
 type config struct {
 	version, dev                   bool
 	listen, dir, devUser, hostname string
+	webhooks, webhookListen        string
 	opts                           engine.Options
 }
 
@@ -67,6 +69,8 @@ func parse(args []string, out io.Writer) (config, error) {
 	fs.BoolVar(&cfg.dev, "dev", false, "local development only, no Tailscale, separate database")
 	fs.StringVar(&cfg.devUser, "dev-user", "", "default local identity (--dev only, defaults to alice)")
 	fs.StringVar(&cfg.listen, "listen", "", "loopback IP and port (--dev only, defaults to 127.0.0.1:8080)")
+	fs.StringVar(&cfg.webhooks, "webhooks", "", "webhook YAML file (enables public Tailscale Funnel on port 8443 outside --dev)")
+	fs.StringVar(&cfg.webhookListen, "webhook-listen", "", "separate loopback IP and port (required with --dev --webhooks only)")
 	admins := fs.String("admin", "", "comma-separated server admins (ts:<numeric user ID>, or usernames in --dev)")
 	fs.DurationVar(&cfg.opts.OnlineFor, "online-for", 5*time.Minute, "presence after last activity")
 	fs.DurationVar(&cfg.opts.ArchiveAfter, "archive-after", engine.DefaultArchiveAfter, "archive inactive agent sessions after this duration")
@@ -106,8 +110,17 @@ func parse(args []string, out io.Writer) (config, error) {
 		if err != nil || !net.ParseIP(host).IsLoopback() {
 			return cfg, errors.New("--dev requires a loopback IP and port")
 		}
-	} else if cfg.listen != "" || cfg.devUser != "" {
-		return cfg, errors.New("--listen and --dev-user require --dev")
+		if (cfg.webhooks != "") != (cfg.webhookListen != "") {
+			return cfg, errors.New("in --dev mode specify both --webhooks and --webhook-listen")
+		}
+		if cfg.webhookListen != "" {
+			host, port, err := net.SplitHostPort(cfg.webhookListen)
+			if err != nil || !net.ParseIP(host).IsLoopback() || port == "" {
+				return cfg, errors.New("--webhook-listen requires a loopback IP and port")
+			}
+		}
+	} else if cfg.listen != "" || cfg.devUser != "" || cfg.webhookListen != "" {
+		return cfg, errors.New("--listen, --dev-user and --webhook-listen require --dev")
 	}
 	if *admins != "" {
 		for _, value := range strings.Split(*admins, ",") {
@@ -131,6 +144,10 @@ func parse(args []string, out io.Writer) (config, error) {
 func run(ctx context.Context, cfg config, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	hooks, err := loadWebhooks(cfg.webhooks)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.dir, 0700); err != nil {
 		return err
 	}
@@ -157,8 +174,19 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 		return err
 	}
 
+	if hooks != nil {
+		for i, route := range hooks.routes {
+			id, err := db.GitHubDestination(ctx, route.Channel)
+			if err != nil {
+				return fmt.Errorf("resolve GitHub channel %q: %w", route.Channel, err)
+			}
+			hooks.routes[i].Channel = id
+		}
+	}
+
 	var ln net.Listener
 	var auth server.Authenticate
+	var node *tsnet.Server
 	var tlsConfig *tls.Config
 	var address string
 	if cfg.dev {
@@ -170,7 +198,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 		auth = server.Development(cfg.devUser)
 		log.Warn("development mode: local clients can choose any development identity")
 	} else {
-		node := &tsnet.Server{Dir: filepath.Join(cfg.dir, "tailscale"), Hostname: cfg.hostname}
+		node = &tsnet.Server{Dir: filepath.Join(cfg.dir, "tailscale"), Hostname: cfg.hostname}
 		defer node.Close()
 		st, err := node.Up(ctx)
 		if err != nil {
@@ -199,26 +227,51 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
+	stopped := make(chan error, 2)
+	var serving sync.WaitGroup
+	var receiver *http.Server
+	if hooks != nil {
+		public, url, err := listenWebhooks(cfg, node, address)
+		if err != nil {
+			return fmt.Errorf("start webhook listener: %w", err)
+		}
+		receiver = &http.Server{
+			Handler: hooks.handler(app), DisableGeneralOptionsHandler: true,
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 8 * time.Second,
+			WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
+			BaseContext: func(net.Listener) context.Context { return ctx },
+		}
+		// ListenFunnel already wraps connections in TLS. Serve closes the
+		// listener and removes the Funnel advertisement before node.Close.
+		serving.Go(func() { stopped <- receiver.Serve(public) })
+		log.Info("GitHub webhook ready", "url", url)
+	}
 	go app.Maintain(ctx)
-	stopped := make(chan error, 1)
-	go func() {
+	serving.Go(func() {
 		if cfg.dev {
 			stopped <- httpd.Serve(ln)
 		} else {
 			stopped <- httpd.ServeTLS(ln, "", "")
 		}
-	}()
+	})
 	log.Info("Hive ready", "url", address, "version", version)
 	select {
 	case <-ctx.Done():
-		deadline, stop := context.WithTimeout(context.Background(), 5*time.Second)
-		defer stop()
-		if err = httpd.Shutdown(deadline); err != nil {
-			_ = httpd.Close()
-			return err
-		}
-		return nil
 	case err = <-stopped:
-		return err
+		cancel()
 	}
+	deadline, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	for _, srv := range []*http.Server{receiver, httpd} {
+		if srv == nil {
+			continue
+		}
+		if shutdownErr := srv.Shutdown(deadline); shutdownErr != nil {
+			_ = srv.Close()
+			err = errors.Join(err, shutdownErr)
+		}
+	}
+	// A cancellation can race with Serve registering its listener.
+	serving.Wait()
+	return err
 }

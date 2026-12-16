@@ -36,3 +36,11 @@ BEGIN
     SELECT OLD.participant,OLD.reason,conversation,OLD.id FROM messages WHERE id=OLD.message
     ON CONFLICT(participant,reason,conversation) DO UPDATE SET last_deleted=MAX(last_deleted,excluded.last_deleted);
 END;
+
+-- Deduplication survives message expiry without retaining webhook content.
+CREATE TABLE IF NOT EXISTS github_deliveries (
+    delivery TEXT PRIMARY KEY,
+    digest TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS github_deliveries_created ON github_deliveries(created);

@@ -252,3 +252,16 @@ func (s *Server) Maintain(ctx context.Context) {
 		}
 	}
 }
+
+// PublishGitHub is called only by the signed webhook listener. As for normal
+// sends, wake browser and agent streams only after a successful commit.
+func (s *Server) PublishGitHub(ctx context.Context, delivery, digest string, req api.Request) (bool, error) {
+	created, err := s.db.PublishGitHub(ctx, delivery, digest, req)
+	if err != nil {
+		s.log.ErrorContext(ctx, "GitHub delivery failed", "delivery", delivery, "result", fault(err).Code)
+	} else if created {
+		s.notify()
+		s.log.InfoContext(ctx, "GitHub delivery committed", "delivery", delivery)
+	}
+	return created, err
+}

@@ -37,7 +37,7 @@ type eventPage struct {
 
 func TestClientSessionAcrossCLIAndMCP(t *testing.T) {
 	hive, hived := buildHive(t)
-	server := startHive(t, hived)
+	server, _ := startHive(t, hived, t.TempDir())
 	config := t.TempDir()
 	env := append(os.Environ(),
 		"APPDATA="+config, "HOME="+config, "XDG_CONFIG_HOME="+config,
@@ -366,9 +366,9 @@ func buildHive(t *testing.T) (hive, hived string) {
 	return filepath.Join(dir, "hive"+suffix), filepath.Join(dir, "hived"+suffix)
 }
 
-func startHive(t *testing.T, hived string) string {
+func startHive(t *testing.T, hived, dir string, args ...string) (string, string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), hived, "--dev", "--listen", "127.0.0.1:0", "--data-dir", t.TempDir())
+	cmd := exec.CommandContext(t.Context(), hived, append([]string{"--dev", "--listen", "127.0.0.1:0", "--data-dir", dir}, args...)...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -377,6 +377,7 @@ func startHive(t *testing.T, hived string) string {
 		t.Fatal(err)
 	}
 	ready := make(chan string, 1)
+	var webhook string
 	drained := make(chan struct{})
 	var logs strings.Builder
 	go func() {
@@ -390,7 +391,13 @@ func startHive(t *testing.T, hived string) string {
 				Message string `json:"msg"`
 				URL     string `json:"url"`
 			}
-			if json.Unmarshal(scanner.Bytes(), &entry) == nil && entry.Message == "Hive ready" {
+			if json.Unmarshal(scanner.Bytes(), &entry) != nil {
+				continue
+			}
+			if entry.Message == "GitHub webhook ready" {
+				webhook = entry.URL
+			}
+			if entry.Message == "Hive ready" {
 				select {
 				case ready <- entry.URL:
 				default:
@@ -415,11 +422,11 @@ func startHive(t *testing.T, hived string) string {
 		if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.Port() == "0" {
 			t.Fatalf("invalid development server URL %q", address)
 		}
-		return address
+		return address, webhook
 	case <-drained:
 		t.Fatal("hived exited before reporting readiness")
 	case <-time.After(30 * time.Second):
 		t.Fatal("hived did not report readiness within 30 seconds")
 	}
-	return ""
+	return "", ""
 }

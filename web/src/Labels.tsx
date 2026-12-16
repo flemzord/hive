@@ -99,6 +99,9 @@ export function LabelDialog(props: {
 }) {
   // Snapshot the initial values. A refresh during an edit must not change its preconditions.
   const message = untrack(() => props.message);
+  const integration = () =>
+    message && props.person(message.author_id)?.role === "integration";
+  const editable = () => props.writable && !integration();
   const original = new Map(Object.entries(message?.labels || {}));
   const initial = message ? [...original] : props.filters.map(parseFilter);
   const [rows, setRows] = createSignal<Pair[]>(
@@ -129,7 +132,7 @@ export function LabelDialog(props: {
       ]);
       return;
     }
-    if (!props.writable) return;
+    if (!editable()) return;
     const current = new Map(entries);
     const changes = entries.filter(
       ([key, value]) => original.get(key) !== value,
@@ -158,11 +161,13 @@ export function LabelDialog(props: {
       <h2>{message ? "Message labels" : "Filter by label"}</h2>
       <p>
         {message
-          ? "Labels apply to this message only."
+          ? integration()
+            ? "GitHub sets these labels. They are read-only."
+            : "Labels apply to this message only."
           : "Leave a value empty to match any value. Different keys must all match. Repeat a key to allow several values."}
       </p>
       <Show
-        when={!message || props.writable}
+        when={!message || editable()}
         fallback={
           <For each={initial}>
             {([key, value]) => (
@@ -225,7 +230,7 @@ export function LabelDialog(props: {
         <button type="button" class="button" onClick={props.close}>
           Close
         </button>
-        <Show when={!message || props.writable}>
+        <Show when={!message || editable()}>
           <button type="submit" class="button primary" disabled={props.busy}>
             {message ? "Save labels" : "Apply filters"}
           </button>

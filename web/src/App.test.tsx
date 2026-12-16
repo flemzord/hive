@@ -291,6 +291,38 @@ describe("Hive workspace", () => {
     );
     expect(screen.getByText("Older message")).toBeTruthy();
   });
+  it("identifies GitHub deliveries and keeps their labels filterable but read-only", async () => {
+    const original = vi.mocked(action).getMockImplementation()!;
+    const github = {
+      ...me,
+      id: "i:github",
+      name: "GitHub",
+      handle: "github:integration",
+      role: "integration",
+    };
+    vi.mocked(action).mockImplementation(async (req) => {
+      if (req.op === "state")
+        return { ...(await original(req)), participants: [me, github] };
+      if (req.op === "read")
+        return {
+          messages: [
+            {
+              ...message,
+              author_id: github.id,
+              labels: { source: "github", repo: "ledger" },
+            },
+          ],
+        };
+      return original(req);
+    });
+    render(() => <App />);
+    expect(await screen.findByText("GitHub")).toBeTruthy();
+    expect(screen.getByTitle("Filter by repo=ledger")).toBeTruthy();
+    fireEvent.click(screen.getByText("Labels"));
+    expect(await screen.findByText(/GitHub sets these labels/)).toBeTruthy();
+    expect(screen.queryByText("Save labels")).toBeNull();
+    expect(screen.getByText("Reply")).toBeTruthy();
+  });
   it("renders a reply inline and quotes only the immediate message when replying again", async () => {
     const original = vi.mocked(action).getMockImplementation()!;
     const reply = {

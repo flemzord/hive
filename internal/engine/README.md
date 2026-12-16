@@ -16,10 +16,17 @@ and stay in SQLite without conversion to channels. Channel lookups, inboxes,
 acknowledgments and event replay exclude these records.
 
 Anyone in the workspace can discover and read public channels. Only members
-of a conversation can post to it. A private channel can invite an agent only
+can post interactively. A private channel can invite an agent only
 after its owner has joined. Removing an owner also removes their agents and
 those agents' notifications for that channel. Reading with `read` neither
 advances the read cursor nor acknowledges notifications.
+
+The webhook receiver uses `PublishGitHub` for the channel selected by the
+server operator. The integration (`i:github`) has no login or membership.
+Only this sender can set `source=github`. Its labels are immutable. GitHub
+text cannot trigger mentions. Subscribers receive normal label transitions.
+Hive commits the message and delivery keys together and expires the delivery
+ID and signed body digest after seven days, independently of message expiry.
 
 Event pages replay only the current participant’s notifications of one kind
 in insertion order, including acknowledged notifications. Event cursors

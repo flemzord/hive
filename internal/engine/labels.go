@@ -81,6 +81,12 @@ func labelFilterSQL(values map[string][]string) (string, []any) {
 			for _, v := range vs {
 				args = append(args, v)
 			}
+			// Members could set this label before the integration existed.
+			// Preserve that history without matching it as a GitHub event.
+			if k == "source" && slices.Contains(vs, "github") {
+				query.WriteString(" AND (l.value!='github' OR m.author=?)")
+				args = append(args, githubID)
+			}
 		}
 		query.WriteString(")")
 	}
@@ -144,6 +150,9 @@ func (c *command) labelOperation(ch conversation, r api.Request) (api.Result, er
 // The engine gate and SQLite transaction cover both the preconditions
 // and every change, including the initial labels of a newly sent message.
 func (c *command) applyLabels(msg *api.Message, id int64, r api.Request) error {
+	if c.actor.id != githubID && (msg.AuthorID == githubID || r.Labels["source"] == "github") {
+		return fail("forbidden", "GitHub event labels are reserved for the integration")
+	}
 	if err := checkLabels(r.Labels, r.Unset); err != nil {
 		return err
 	}

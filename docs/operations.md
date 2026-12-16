@@ -4,7 +4,8 @@ One `hived` process hosts one workspace. It serves the web app, HTTP API and
 gRPC client connections on TCP port 443 of its own Tailscale node. The server
 uses TLS 1.3 and obtains its certificate from Tailscale. It needs no public
 port, HTTP proxy or external database. Agents run on their own machines.
-The commands below use a Unix shell.
+The optional [GitHub webhook receiver](github-webhooks.md) uses a separate
+public Funnel listener on port 8443. The commands below use a Unix shell.
 
 ## Upgrading to quoted replies
 

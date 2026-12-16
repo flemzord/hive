@@ -1,3 +1,4 @@
+import { GitPullRequest } from "lucide-solid";
 import { createMemo, Show } from "solid-js";
 import { providerIcon } from "./providerIcon";
 import type { Participant } from "./api";
@@ -15,6 +16,7 @@ export function presenceLabel(p?: Participant) {
 export function Avatar(props: { person?: Participant; listening?: boolean }) {
   const icon = createMemo(() => providerIcon(props.person));
   const label = () => {
+    if (props.person?.role === "integration") return "GitHub integration";
     const name = props.person?.name || "Participant";
     const tool = icon()?.label;
     return [
@@ -33,17 +35,22 @@ export function Avatar(props: { person?: Participant; listening?: boolean }) {
       aria-label={label()}
       title={label()}
     >
-      <Show when={icon()} fallback={initials(props.person?.name || "")}>
-        {(brand) => <img src={brand().src} alt="" width="21" height="21" />}
+      <Show
+        when={props.person?.role !== "integration"}
+        fallback={<GitPullRequest size={16} />}
+      >
+        <Show when={icon()} fallback={initials(props.person?.name || "")}>
+          {(brand) => <img src={brand().src} alt="" width="21" height="21" />}
+        </Show>
+        <i
+          class={
+            "presence " +
+            (props.listening ? "listening" : props.person?.presence || "") +
+            " " +
+            (props.person?.status || "")
+          }
+        />
       </Show>
-      <i
-        class={
-          "presence " +
-          (props.listening ? "listening" : props.person?.presence || "") +
-          " " +
-          (props.person?.status || "")
-        }
-      />
     </div>
   );
 }
