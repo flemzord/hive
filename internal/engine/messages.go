@@ -153,7 +153,9 @@ func (c *command) mark(ch conversation, r api.Request) error {
 
 var mentionWord = regexp.MustCompile(`@[A-Za-z0-9][A-Za-z0-9._-]*`)
 
+// Handles and package names inside Markdown code notify nobody.
 func mentions(text string) map[string]bool {
+	text = withoutCode(text)
 	out := map[string]bool{}
 	for _, p := range mentionWord.FindAllStringIndex(text, -1) {
 		if p[0] > 0 {

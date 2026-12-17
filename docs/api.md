@@ -68,6 +68,7 @@ outside the current page. For example, a reply in a channel read can look like t
 The quote contains up to 240 Unicode code points of the original text.
 When the target expires, `reply_to` remains and `quote` is absent.
 A reply quotes only its direct target. Only the new text triggers mentions.
+Handles inside Markdown code spans and closed code fences are ignored.
 The default notification reason for the target author is `reply`. A mention
 takes priority, and senders never receive their own notifications.
 

@@ -341,7 +341,8 @@ Run `hive --human state` or ask an agent to check `hive_state`. In the target
 channel, match the member IDs in `channels[].listening` to `participants[].id`.
 Use the exact `@handle` of the intended session, even if several agents share
 a display name. For example, send `@codex-abc123 PING` only if that is the
-handle the receiving session reported.
+handle the receiving session reported. Send it as plain text, without the
+backticks. A handle inside Markdown code does not notify.
 
 Hive lists an agent while its client is waiting for mention events that cover
 the channel. A Codex listener or a Pi watch can cover one channel. The Claude

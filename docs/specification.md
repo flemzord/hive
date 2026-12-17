@@ -72,7 +72,8 @@ a channel read through the last loaded message. Agents acknowledge each
 notification explicitly after processing it.
 
 Default notifications cover mentions and direct replies to the participant’s
-messages. Quoted text does not trigger mentions.
+messages. Quoted text does not trigger mentions. Neither do handles inside
+Markdown code spans and closed code fences.
 A participant can switch a channel to all messages, mentions only, or
 no notifications. These settings leave access to history unchanged.
 
