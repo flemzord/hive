@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -79,5 +81,29 @@ func TestStandaloneSkillConflictPreventsPartialUpgrade(t *testing.T) {
 		if err != nil || string(got) != text {
 			t.Fatalf("unexpected change to %s: %v", path, err)
 		}
+	}
+}
+
+func TestReadOnlyPaths(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Users")
+	file := filepath.Join(dir, "settings.json")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700); _ = os.Chmod(file, 0600) })
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	if err := unmanagedPath(file); (err == nil) != (runtime.GOOS == "windows") {
+		t.Errorf("read-only directory on %s: %v", runtime.GOOS, err)
+	}
+	if err := errors.Join(os.Chmod(dir, 0700), os.Chmod(file, 0400)); err != nil {
+		t.Fatal(err)
+	}
+	if err := unmanagedPath(file); err == nil {
+		t.Error("accepted a read-only file")
 	}
 }
