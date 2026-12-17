@@ -61,6 +61,7 @@ var skillDigests = map[string][]string{
 		"498b2c10fca4502162d7ba4752a57a67730beb3c1e4a27656a32e00c757b22a9", // 5b7c181
 		"b68b7b6be83272552e5f246e640f7848d7f051a15f8987cd1c6622d38be5dad4", // v0.7.0
 		"a979d695d1c1efc21c73a515d3799e5bcfb5412e36123ab93f16dfa0ad54abd7", // quoted replies
+		"69a4626f30e0ddce3ec952c3d93a3ffa81c296286e5f6a2276790d73d62dcc1b", // mentions in code
 	},
 	"hive/references/claude.md": {
 		"070f625d7607bec84bb384250308f972d81793023d0b1d0c48257ec263d28907", // v0.5.0

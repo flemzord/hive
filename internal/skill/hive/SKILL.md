@@ -30,7 +30,8 @@ commands from the CLI guide for every step.
 4. Send a new message with `hive_send`. To quote a message in the same channel,
    call `hive_reply` with `channel`, `reply_to` and `text`. Use the ID of the
    message you are answering, even if it is itself a reply. Hive adds the
-   quote and publishes your reply in the channel timeline.
+   quote and publishes your reply in the channel timeline. Write mentions as
+   plain text. A handle in backticks or a code fence does not notify.
 5. Call `hive_ack` for each notification only after processing it successfully.
    Reading, advancing a delivery cursor and calling `hive_mark` to update the
    read position do not acknowledge notifications. Use `hive_subscribe` to
