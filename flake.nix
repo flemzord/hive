@@ -14,8 +14,8 @@
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs; [ go_1_27 goreleaser nodejs sqlite protobuf python3 ];
-            GOTOOLCHAIN = "local";
+            packages = with pkgs; [ go_1_27 goreleaser nodejs_26 sqlite protobuf python3 ];
+            GOTOOLCHAIN = "auto";
           };
         });
     };

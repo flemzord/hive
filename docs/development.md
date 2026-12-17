@@ -1,9 +1,9 @@
 # Developing Hive
 
 The repository builds two programs, `hive` and `hived`. The pinned Nix shell
-provides Go 1.27.4, Node.js 24 with npm, Protobuf, SQLite, Python 3 and GoReleaser 2.20.1.
-Hive uses the Go version required by `tailscale.com`. The compiled server
-runs without Node.js.
+provides Node.js 26 with npm, Protobuf, SQLite, Python 3 and GoReleaser 2.20.6.
+On first use, Go downloads the toolchain specified in `go.mod` (Go 1.27.5)
+if the shell ships an older version. The compiled server runs without Node.js.
 
 ## Build from source
 
