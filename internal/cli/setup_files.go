@@ -26,7 +26,10 @@ func unmanagedPath(path string) error {
 		}
 		info, err := os.Lstat(p)
 		if err == nil {
-			if info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0222 == 0 {
+			// Windows sets the read-only attribute on directories such as
+			// C:\Users without restricting writes inside them.
+			readOnly := info.Mode().Perm()&0222 == 0 && (runtime.GOOS != "windows" || !info.IsDir())
+			if info.Mode()&os.ModeSymlink != 0 || readOnly {
 				return fmt.Errorf("externally managed path: %s", p)
 			}
 			if p != path && !info.IsDir() {
