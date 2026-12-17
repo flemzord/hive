@@ -1,12 +1,13 @@
 import {
   createEffect,
   createMemo,
+  latest,
   createSignal,
   createUniqueId,
   For,
   Show,
 } from "solid-js";
-import { AtSign, Braces, Send, Tag, X } from "lucide-solid";
+import { AtSign, Braces, Send, Tag, X } from "@lucide/solid";
 import { Quote } from "./MessageRow";
 import type { Message, Participant, Request } from "./api";
 import { modifierKey } from "./format";
@@ -37,9 +38,12 @@ export function Composer(props: {
   const [highlighted, setHighlighted] = createSignal<string>();
   const listId = createUniqueId();
   let input!: HTMLTextAreaElement;
-  createEffect(() => {
-    if (props.replyingTo) input.focus({ preventScroll: true });
-  });
+  createEffect(
+    () => props.replyingTo,
+    (reply) => {
+      if (reply) input.focus({ preventScroll: true });
+    },
+  );
   const options = createMemo(() => {
     if (!mention()) return [];
     const query = mention()?.query.toLocaleLowerCase("en") || "";
@@ -132,7 +136,7 @@ export function Composer(props: {
   }
   async function send(e: Event) {
     e.preventDefault();
-    if (!text().trim() || sending() || props.busy) return;
+    if (!text().trim() || latest(sending) || props.busy) return;
     const sentText = text(),
       sentMetadata = metadata();
     let data: unknown;
@@ -279,16 +283,14 @@ export function Composer(props: {
                     class="mention-option"
                     role="option"
                     id={`${listId}-${index()}`}
-                    aria-selected={index() === active()}
+                    aria-selected={index() === active() ? "true" : "false"}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => choose(option.handle)}
                   >
                     <strong>@{option.handle}</strong>
                     <span>{option.name}</span>
                     <Show when={option.listening || option.status}>
-                      <small
-                        classList={{ "listening-label": option.listening }}
-                      >
+                      <small class={{ "listening-label": option.listening }}>
                         {option.listening ? "Listening" : option.status}
                       </small>
                     </Show>
@@ -327,7 +329,7 @@ export function Composer(props: {
             aria-label={
               showMetadata() ? "Hide JSON metadata" : "Add JSON metadata"
             }
-            aria-expanded={showMetadata()}
+            aria-expanded={showMetadata() ? "true" : "false"}
             title={showMetadata() ? "Hide JSON metadata" : "Add JSON metadata"}
             onClick={() => setShowMetadata(!showMetadata())}
           >

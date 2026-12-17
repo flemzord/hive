@@ -1,12 +1,13 @@
 import {
-  createResource,
+  createMemo,
+  Loading,
+  Errored,
   createSignal,
   For,
-  Index,
   Show,
   untrack,
 } from "solid-js";
-import { Plus, X } from "lucide-solid";
+import { Plus, X } from "@lucide/solid";
 import { action, type Message, type Participant, type RunAction } from "./api";
 import { displayTime } from "./format";
 import "./labels.css";
@@ -45,7 +46,7 @@ export function LabelFields(props: {
     props.change(props.rows.map((v, i) => (i === index ? row : v)));
   return (
     <div class="label-fields">
-      <Index each={props.rows}>
+      <For keyed={false} each={props.rows}>
         {(row, index) => (
           <div class="label-pair">
             <input
@@ -74,7 +75,7 @@ export function LabelFields(props: {
             </button>
           </div>
         )}
-      </Index>
+      </For>
       <button
         type="button"
         class="text-button"
@@ -102,22 +103,26 @@ export function LabelDialog(props: {
   const integration = () =>
     message && props.person(message.author_id)?.role === "integration";
   const editable = () => props.writable && !integration();
-  const original = new Map(Object.entries(message?.labels || {}));
-  const initial = message ? [...original] : props.filters.map(parseFilter);
+  const original = untrack(
+    () => new Map(Object.entries(message?.labels || {})),
+  );
+  const initial = message
+    ? [...original]
+    : untrack(() => props.filters.map(parseFilter));
   const [rows, setRows] = createSignal<Pair[]>(
     initial.length ? initial : [["", ""]],
   );
   const [error, setError] = createSignal("");
   const [showHistory, setShowHistory] = createSignal(false);
-  const [history] = createResource(
-    () => showHistory() && message,
-    (m) =>
-      action({
-        op: "label_history",
-        channel: m.channel_id,
-        message: m.id,
-      }).then((result) => result.label_history ?? []),
-  );
+  const history = createMemo(async () => {
+    if (!showHistory() || !message) return [];
+    const result = await action({
+      op: "label_history",
+      channel: message.channel_id,
+      message: message.id,
+    });
+    return result.label_history ?? [];
+  });
   function submit(e: Event) {
     e.preventDefault();
     if (props.busy) return;
@@ -199,11 +204,8 @@ export function LabelDialog(props: {
         >
           <summary>Label history</summary>
           <Show when={showHistory()}>
-            <Show
-              when={!history.error}
-              fallback={<p role="alert">{history.error?.message}</p>}
-            >
-              <Show when={!history.loading} fallback="Loading…">
+            <Errored fallback={(err) => <p role="alert">{String(err())}</p>}>
+              <Loading fallback="Loading…">
                 <For each={history()} fallback="No label changes yet.">
                   {(change) => (
                     <div>
@@ -211,7 +213,7 @@ export function LabelDialog(props: {
                         {props.person(change.actor_id)?.name ??
                           "Unknown participant"}
                       </strong>
-                      <time dateTime={change.created_at}>
+                      <time datetime={change.created_at}>
                         {displayTime(change.created_at)}
                       </time>
                       <div>
@@ -221,8 +223,8 @@ export function LabelDialog(props: {
                     </div>
                   )}
                 </For>
-              </Show>
-            </Show>
+              </Loading>
+            </Errored>
           </Show>
         </details>
       </Show>

@@ -855,6 +855,26 @@ it("displays a one-day workspace retention policy in the singular", async () => 
 });
 
 describe("Conversation labels", () => {
+  it("retries label history when the user reopens it after an error", async () => {
+    render(() => <App />);
+    fireEvent.click(await screen.findByText("Labels"));
+    const summary = screen.getByText("Label history");
+    vi.mocked(action).mockRejectedValueOnce(new Error("History unavailable"));
+    fireEvent.click(summary);
+    expect(await screen.findByText(/History unavailable/)).toBeTruthy();
+    fireEvent.click(summary);
+    await waitFor(() =>
+      expect(screen.queryByText(/History unavailable/)).toBeNull(),
+    );
+    fireEvent.click(summary);
+    expect(await screen.findByText("No label changes yet.")).toBeTruthy();
+    expect(
+      vi
+        .mocked(action)
+        .mock.calls.filter(([req]) => req.op === "label_history"),
+    ).toHaveLength(2);
+  });
+
   it("can edit a reply's labels without modifying the quoted message", async () => {
     const original = vi.mocked(action).getMockImplementation()!;
     const reply = { ...message, id: "2", reply_to: "1", text: "Reply here" };

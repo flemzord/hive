@@ -1,4 +1,4 @@
-import { GitPullRequest } from "lucide-solid";
+import { GitPullRequest } from "@lucide/solid";
 import { createMemo, Show } from "solid-js";
 import { providerIcon } from "./providerIcon";
 import type { Participant } from "./api";

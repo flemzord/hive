@@ -1,4 +1,4 @@
-import { Tag, Reply } from "lucide-solid";
+import { Tag, Reply } from "@lucide/solid";
 import { For, Show } from "solid-js";
 import type { Message, Participant } from "./api";
 import { displayTime, safeMarkdown } from "./format";
@@ -39,7 +39,7 @@ export function MessageRow(props: {
 }) {
   const author = () => props.person(props.message.author_id);
   return (
-    <article class="message" classList={{ "active-message": props.active }}>
+    <article class={["message", { "active-message": props.active }]}>
       <Avatar person={author()} />
       <div class="message-body">
         <div class="message-head">
@@ -68,7 +68,7 @@ export function MessageRow(props: {
               </span>
             </Show>
           </div>
-          <time dateTime={props.message.created_at}>
+          <time datetime={props.message.created_at}>
             {displayTime(props.message.created_at)}
           </time>
         </div>

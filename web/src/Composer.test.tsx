@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import {
   cleanup,
   fireEvent,
@@ -139,6 +139,7 @@ it("keeps the selected mention tied to the same person when the roster changes",
       .getAttribute("aria-selected"),
   ).toBe("true");
   update([person("alice"), person("avery"), person("bruno")]);
+  flush();
   fireEvent.keyDown(input, { key: "Enter" });
   expect(input.value).toBe("@bruno ");
 });
@@ -182,6 +183,7 @@ it("ranks listeners first unless a handle matches exactly and updates on disconn
     /@codex.*Offline/,
   );
   setListeners(new Set<string>());
+  flush();
   expect(screen.queryByText("Listening")).toBeNull();
   expect(
     screen.getByRole("option", { name: /@codex-2.*Offline/ }),

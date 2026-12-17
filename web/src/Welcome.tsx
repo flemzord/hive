@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { Hash, Terminal, ArrowUpRight } from "lucide-solid";
+import { Hash, Terminal, ArrowUpRight } from "@lucide/solid";
 export function Welcome(props: {
   create: () => void;
   browse: () => void;

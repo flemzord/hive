@@ -1,6 +1,6 @@
 import { createRenderEffect, createSignal, For, onCleanup } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import { Monitor, Moon, Sun } from "lucide-solid";
+import { Dynamic } from "@solidjs/web";
+import { Monitor, Moon, Sun } from "@lucide/solid";
 
 const modes = [
   { value: "system", label: "System", icon: Monitor },
@@ -36,13 +36,15 @@ export function createTheme() {
     media?.removeEventListener("change", onSystemChange);
     window.removeEventListener("storage", onStorage);
   });
-  createRenderEffect(() => {
-    const isDark = mode() === "system" ? dark() : mode() === "dark";
-    document.documentElement.dataset.theme = isDark ? "dark" : "light";
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", isDark ? "#141821" : "#242b37");
-  });
+  createRenderEffect(
+    () => (mode() === "system" ? dark() : mode() === "dark"),
+    (isDark) => {
+      document.documentElement.dataset.theme = isDark ? "dark" : "light";
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute("content", isDark ? "#141821" : "#242b37");
+    },
+  );
   function choose(value: Mode) {
     setMode(value);
     try {

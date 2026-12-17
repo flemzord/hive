@@ -1,5 +1,5 @@
 import { createSignal, onCleanup, Show } from "solid-js";
-import { Check, Link2 } from "lucide-solid";
+import { Check, Link2 } from "@lucide/solid";
 
 export function CopyLink(props: {
   hash: string;

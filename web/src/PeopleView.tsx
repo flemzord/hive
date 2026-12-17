@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { Archive } from "lucide-solid";
+import { Archive } from "@lucide/solid";
 import type { Participant, Request } from "./api";
 import { Avatar, presenceLabel } from "./Avatar";
 export function PeopleView(props: {
@@ -28,7 +28,7 @@ export function PeopleView(props: {
           <Show when={archivedCount() > 0}>
             <button
               class="text-button"
-              aria-expanded={showArchived()}
+              aria-expanded={showArchived() ? "true" : "false"}
               onClick={() => setShowArchived(!showArchived())}
             >
               {showArchived() ? "Hide" : "Show"} archived agents (

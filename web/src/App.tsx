@@ -1,11 +1,12 @@
 import {
-  batch,
+  flush,
+  untrack,
+  createStore,
+  reconcile,
   createSignal,
   createMemo,
-  on,
   createEffect,
-  onCleanup,
-  onMount,
+  onSettled,
   For,
   Show,
 } from "solid-js";
@@ -21,9 +22,8 @@ import {
   Settings,
   Users,
   X,
-} from "lucide-solid";
+} from "@lucide/solid";
 import { action, type Message, type Result, type Request } from "./api";
-import { createStore, reconcile } from "solid-js/store";
 import { createTheme, ThemeShortcut } from "./Theme";
 import { Avatar } from "./Avatar";
 import { NewChannel } from "./NewChannel";
@@ -102,6 +102,7 @@ export default function App() {
       const result = await action({ op: "state" });
       if (generation !== stateGeneration) return;
       setState(result);
+      flush();
       if (!initialized || (selected() && !channel())) {
         initialized = true;
         restoreLocation();
@@ -117,7 +118,7 @@ export default function App() {
   }
   async function read(id = selected()) {
     if (!id) {
-      setMessages(reconcile([]));
+      setMessages(() => []);
       return;
     }
     const generation = ++readGeneration;
@@ -172,7 +173,7 @@ export default function App() {
           !messages.length ||
           !el ||
           el.scrollHeight - el.scrollTop - el.clientHeight < 72;
-        setMessages(reconcile(latest));
+        setMessages(reconcile(latest, "id"));
         setHasOlder(page.length === 100);
         setHasNewer(newer);
         if (target && scrollToLink) {
@@ -193,7 +194,7 @@ export default function App() {
       }
     } catch (e) {
       if (generation === readGeneration) {
-        setMessages(reconcile([]));
+        setMessages(() => []);
         setError((e as Error).message);
       }
     }
@@ -212,7 +213,7 @@ export default function App() {
         setLinked(undefined);
         scrollToLink = false;
         if (hasNewer()) {
-          setMessages(reconcile([]));
+          setMessages(() => []);
           setHasNewer(false);
         }
       }
@@ -235,17 +236,15 @@ export default function App() {
       JSON.stringify(labels) !== JSON.stringify(filters())
     ) {
       ++readGeneration;
-      setMessages(reconcile([]));
+      setMessages(() => []);
       setHasOlder(false);
       setHasNewer(false);
     }
     scrollToLink = !!message;
-    batch(() => {
-      setSelected(id);
-      setLinked(message);
-      setFilters(labels);
-      setView("conversation");
-    });
+    setSelected(id);
+    setLinked(message);
+    setFilters(labels);
+    setView("conversation");
   }
   function navigate(hash: string) {
     if (location.hash !== hash) history.pushState(null, "", hash);
@@ -311,7 +310,7 @@ export default function App() {
       const list = result.messages || [];
       const el = historyPanel;
       const offset = el ? el.scrollHeight - el.scrollTop : 0;
-      setMessages(reconcile([...list, ...messages]));
+      setMessages(reconcile([...list, ...messages], "id"));
       setHasOlder(list.length === 100);
       if (el)
         queueMicrotask(() => {
@@ -324,13 +323,13 @@ export default function App() {
   // Only selection changes trigger an initial load. A read also consults
   // pagination state; tracking it here would recursively refetch the channel.
   createEffect(
-    on([selected, filters], ([id]) => {
-      if (id) void read(id);
-    }),
+    () => [selected(), filters()] as const,
+    ([id]) => {
+      if (id) void untrack(() => read(id));
+    },
   );
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("hashchange", restoreLocation);
-    onCleanup(() => window.removeEventListener("hashchange", restoreLocation));
     void refresh();
     const source = new EventSource("/api/v1/events");
     source.onopen = () => {
@@ -345,9 +344,12 @@ export default function App() {
       }
     }
     source.onerror = () => setConnected(false);
-    onCleanup(() => source.close());
+    return () => {
+      source.close();
+      window.removeEventListener("hashchange", restoreLocation);
+    };
   });
-  onMount(() => {
+  onSettled(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Tab" && dialog()) {
         const controls = Array.from(
@@ -384,10 +386,9 @@ export default function App() {
       }
     };
     window.addEventListener("keydown", key);
-    onCleanup(() => window.removeEventListener("keydown", key));
+    return () => window.removeEventListener("keydown", key);
   });
-  createEffect(() => {
-    const active = dialog();
+  createEffect(dialog, (active) => {
     if (active)
       queueMicrotask(() => {
         if (dialog() === active)
@@ -414,17 +415,15 @@ export default function App() {
     setError,
   );
   createEffect(
-    on(
-      [
-        state,
-        selected,
-        dialog,
-        mobile,
-        () => messages.map((m) => m.id),
-        replyingTo,
-      ],
-      scheduleRead,
-    ),
+    () => [
+      state(),
+      selected(),
+      dialog(),
+      mobile(),
+      messages.map((m) => m.id),
+      replyingTo(),
+    ],
+    scheduleRead,
   );
   const channelName = () => channel()?.name ?? "Conversations";
   function closeDialog() {
@@ -438,6 +437,7 @@ export default function App() {
         const created = result.channel;
         if (!channels().some((c) => c.id === created.id))
           setState({ ...state(), channels: [...channels(), created] });
+        flush();
         selectChannel(created.id);
       }
       closeDialog();
@@ -585,7 +585,7 @@ export default function App() {
               <div class="spacer" />
               <button
                 class="icon-button"
-                aria-pressed={filters().length > 0}
+                aria-pressed={filters().length > 0 ? "true" : "false"}
                 title="Filter by label"
                 aria-label="Filter by label"
                 onClick={() => setDialog("filters")}

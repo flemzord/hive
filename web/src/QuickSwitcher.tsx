@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For } from "solid-js";
-import { Hash, Lock } from "lucide-solid";
+import { Hash, Lock } from "@lucide/solid";
 import type { Channel } from "./api";
 
 export function QuickSwitcher(props: {
@@ -27,9 +27,10 @@ export function QuickSwitcher(props: {
       open(matches()[cursor() % count]);
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
-      setCursor((cursor() + (e.key === "ArrowUp" ? -1 : 1) + count) % count);
+      const next = (cursor() + (e.key === "ArrowUp" ? -1 : 1) + count) % count;
+      setCursor(next);
       document
-        .getElementById("quick-" + cursor())
+        .getElementById("quick-" + next)
         ?.scrollIntoView?.({ block: "nearest" });
     }
   }
@@ -55,8 +56,7 @@ export function QuickSwitcher(props: {
           {(c, index) => (
             <button
               id={"quick-" + index()}
-              class="quick-result"
-              classList={{ highlight: cursor() === index() }}
+              class={["quick-result", { highlight: cursor() === index() }]}
               onClick={() => open(c)}
             >
               {c.kind === "private" ? <Lock size={16} /> : <Hash size={16} />}

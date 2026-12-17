@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Channel, Participant, RunAction } from "./api";
 import { Avatar, presenceLabel } from "./Avatar";
-import { X } from "lucide-solid";
+import { X } from "@lucide/solid";
 
 export function ChannelMembers(props: {
   channel: Channel;
@@ -54,7 +54,7 @@ export function ChannelMembers(props: {
       <Show when={archivedCount() > 0}>
         <button
           class="text-button"
-          aria-expanded={showArchived()}
+          aria-expanded={showArchived() ? "true" : "false"}
           onClick={() => setShowArchived(!showArchived())}
         >
           {showArchived() ? "Hide" : "Show"} archived agents ({archivedCount()})

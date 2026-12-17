@@ -1,7 +1,11 @@
 import { defineConfig } from "vitest/config";
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 export default defineConfig({
   plugins: [solid()],
   build: { outDir: "static/dist" },
-  test: { environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"] },
+  test: {
+    setupFiles: ["./src/testSetup.ts"],
+    environment: "jsdom",
+    include: ["src/**/*.test.{ts,tsx}"],
+  },
 });

@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import { Check } from "lucide-solid";
+import { Check } from "@lucide/solid";
 import type { Participant, Request, Result } from "./api";
 import { Avatar } from "./Avatar";
 import { displayTime } from "./format";
