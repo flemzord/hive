@@ -25,6 +25,13 @@ func TestMentionsIgnoreMarkdownCode(t *testing.T) {
 		{"fence in a list", "- step\n  ```\n  @codex\n  ```\n- @alice", "alice"},
 		{"indented fence in a list", "1. step\n\n    ```\n    @codex\n    ```\n2. @alice", "alice"},
 		{"fence opening an item", "1. ```\n   @codex\n   ```\n2. @alice", "alice"},
+		{"multiline pipeline", "`cat foo\n| grep @codex`", ""},
+		{"pipeline in a list", "- `cat foo\n  | grep @codex`\n- @alice", "alice"},
+		{"hash without a heading", "`make\n#@codex` @alice", "alice"},
+		{"escaped pipe in a table", "| a | b |\n| - | - |\n| `x \\| @codex` | @alice |", "alice"},
+		{"fence in a quote in a list", "- > ```\n  > @codex\n  > ```\n- @alice", "alice"},
+		{"list marker inside a fence", "- ```\n  - @codex\n  ```\n- @alice", "alice"},
+		{"indented fence content", "  ```\n@codex\n    ```\n@channel\n```", ""},
 
 		// Anything else keeps notifying, including code left unclosed.
 		{"unclosed span", "a ` b @alice", "alice"},
@@ -37,10 +44,15 @@ func TestMentionsIgnoreMarkdownCode(t *testing.T) {
 		{"around a thematic break", "a ` b\n***\n@alice ` c", "alice"},
 		{"around a setext heading", "a ` b\n---\n@alice ` c", "alice"},
 		{"table rows", "| Key | Owner |\n| --- | --- |\n| ` | @alice |\n| `Esc` | x |", "alice"},
+		{"table cells", "| a | b | c |\n| - | - | - |\n| ` | @alice | ` |", "alice"},
+		{"table without outer pipes", "a ` | b\n--- | ---\n@alice ` | c", "alice"},
+		{"table in a list", "- | a | b |\n  | - | - |\n  | ` | @alice |\n  | ` | x |", "alice"},
 		{"fence shown as indented code", "Type:\n\n    ```\n\n@alice\n\n```\nmake test\n```", "alice"},
 		{"unclosed fence", "```\n@alice", "alice"},
 		{"fence ended by its quote", "> ```\n> code\n@alice\n```", "alice"},
 		{"fence ended by its item", "- ```\n  code\n\n@alice\n```", "alice"},
+		{"sibling after an indented fence", "- step\n  ```\n  sample\n- @alice\n  ```", "alice"},
+		{"sibling list item", "- ```\n  sample\n- @alice\n  ```", "alice"},
 		{"backtick in info string", "```a`b\n@alice\n```", "alice"},
 		{"text after closing fence", "```\n@codex\n``` no\n```\n@alice", "alice"},
 	} {
@@ -57,9 +69,14 @@ func TestMentionInCodeDoesNotWakeAgent(t *testing.T) {
 	agent.join(ch)
 	q := api.Request{Op: "events", EventKind: "mention"}
 	q.After = agent.do(q).Cursor
-	alice.post(ch, "", "Install it with `npm i @codex/sdk`.\n\n```\n@channel\n@here\n```")
-	if got := agent.do(q).Notifications; len(got) != 0 || agent.pending() != 0 {
-		t.Fatalf("code notified an agent: %+v", got)
+	for _, text := range []string{
+		"Install it with `npm i @codex/sdk`.\n\n```\n@channel\n@here\n```",
+		"  ```\n@codex\n    ```\n@channel\n```",
+	} {
+		alice.post(ch, "", text)
+		if got := agent.do(q).Notifications; len(got) != 0 || agent.pending() != 0 {
+			t.Fatalf("code %q notified an agent: %+v", text, got)
+		}
 	}
 	alice.post(ch, "", "@codex please run `make test`")
 	if got := agent.do(q).Notifications; len(got) != 1 || agent.pending() != 1 {
