@@ -20,16 +20,18 @@ func (s *Server) NewGitHubQueue(policy engine.GitHubPolicy) *GitHubQueue {
 }
 
 func (q *GitHubQueue) Enqueue(ctx context.Context, delivery, digest string, req api.Request) (bool, error) {
-	queued, err := q.server.db.QueueGitHub(ctx, delivery, digest, req, q.policy)
+	accepted, err := q.server.db.QueueGitHub(ctx, delivery, digest, req, q.policy)
 	if err != nil {
 		q.server.log.ErrorContext(ctx, "GitHub enqueue failed", "delivery", delivery, "result", fault(err).Code)
-	} else if queued {
+	} else if accepted && req.Labels["state"] == "merged" {
+		q.server.notify()
+	} else if accepted {
 		select {
 		case q.wake <- struct{}{}:
 		default:
 		}
 	}
-	return queued, err
+	return accepted, err
 }
 
 func (q *GitHubQueue) Run(ctx context.Context) {

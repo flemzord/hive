@@ -70,14 +70,18 @@ func (e *Engine) acceptGitHub(ctx context.Context, delivery, digest string, req 
 			accepted, err = c.queueGitHub(req, *policy)
 			return err
 		}
-		ch, err := c.conversation(req.Channel)
-		if err != nil {
-			return err
-		}
-		c.actor = person{id: githubID}
-		_, err = c.send(ch, api.Request{Op: "send", Text: req.Text, Metadata: req.Metadata, Labels: req.Labels})
-		accepted = err == nil
+		accepted, err = c.sendGitHub(req)
 		return err
 	})
 	return accepted && err == nil, err
+}
+
+func (c *command) sendGitHub(req api.Request) (bool, error) {
+	ch, err := c.conversation(req.Channel)
+	if err != nil {
+		return false, err
+	}
+	c.actor = person{id: githubID}
+	_, err = c.send(ch, api.Request{Op: "send", Text: req.Text, Metadata: req.Metadata, Labels: req.Labels})
+	return err == nil, err
 }

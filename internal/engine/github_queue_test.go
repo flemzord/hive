@@ -122,3 +122,58 @@ func TestGitHubQueueUpgrade(t *testing.T) {
 		t.Fatalf("publish %t %v", ok, err)
 	}
 }
+
+func TestGitHubMerge(t *testing.T) {
+	f := fixture(t)
+	owner := f.human("alice")
+	reviews, err := f.e.GitHubDestination(t.Context(), owner.channel("reviews", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merges, err := f.e.GitHubDestination(t.Context(), owner.channel("merges", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergeRoute := merges
+	policy := GitHubPolicy{Debounce: time.Minute, Deduplicate: true, Destination: func(repo, action string) string {
+		if action == "closed" {
+			return mergeRoute
+		}
+		return reviews
+	}}
+	queue := func(id, number, action, state string, want bool) {
+		t.Helper()
+		req := api.Request{
+			Channel: reviews, Text: state,
+			Labels: map[string]string{
+				"source": "github", "org": "acme", "repo": "api",
+				"number": number, "action": action, "state": state,
+			},
+			Metadata: json.RawMessage(`{"head_sha":"abc123"}`),
+		}
+		ok, err := f.e.QueueGitHub(t.Context(), id, strings.Repeat(id, 64), req, policy)
+		if err != nil || ok != want {
+			t.Fatalf("delivery %s: %v %v", id, ok, err)
+		}
+	}
+	queue("a", "1", "opened", "open", true)
+	f.advance(time.Minute)
+	if ok, _, err := f.e.FlushGitHub(t.Context(), policy); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	queue("b", "1", "closed", "merged", true) // Already reviewed SHA.
+	queue("b", "1", "closed", "merged", false)
+	queue("c", "2", "opened", "open", true)
+	queue("d", "2", "closed", "merged", true) // Pending review.
+	queue("e", "3", "closed", "closed", false)
+	mergeRoute = ""
+	queue("f", "4", "closed", "merged", false)
+	msgs := owner.do(api.Request{Op: "read", Channel: merges}).Messages
+	if len(msgs) != 2 || msgs[0].Labels["state"] != "merged" || msgs[1].Labels["number"] != "2" {
+		t.Fatal(msgs)
+	}
+	f.advance(time.Minute)
+	if ok, next, err := f.e.FlushGitHub(t.Context(), policy); err != nil || ok || !next.IsZero() || owner.historyLen(reviews) != 1 {
+		t.Fatal(ok, next, err)
+	}
+}

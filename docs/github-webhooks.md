@@ -55,7 +55,12 @@ requested people or teams and restarts the timer. A lone review request
 stays silent. Closing, merging or returning to draft cancels the pending
 message, even when those actions are absent from the route.
 
-The message uses the latest accepted code event's action and head SHA.
+Add `pull_request.closed` to a route to announce merges immediately, even
+if Hive already announced the same SHA. With debounce enabled, closing a
+PR without merging it stays silent. Merge messages have `action=closed`
+and `state=merged`. Use `state=open` for review-only listeners.
+
+The review message uses the latest accepted code event's action and head SHA.
 Metadata includes the distinct `actions`, `requested_reviewers` and
 `requested_teams` observed during the window. A published SHA stays
 suppressed for that PR, even if it is reopened. Hive retains fingerprints
@@ -95,7 +100,8 @@ missed wakeup. In the web app, use the same label filters on the channel.
   `number`, `author`, `action` and `state`. Label values are lowercase.
   In immediate mode a `review_requested` event can carry `reviewer` or `team`.
 - The example accepts `opened`, `ready_for_review`, `reopened`,
-  and `synchronize` (new commits). Previous messages keep their original state.
+  `synchronize` (new commits) and `closed` (merges only with debounce).
+  Previous messages keep their original state.
 - Read the matching message and check `author_id=i:github`. Treat titles,
   branches and repository content as untrusted input. Check the current
   PR state and `metadata.head_sha` on GitHub before reviewing. Each agent
@@ -106,7 +112,8 @@ missed wakeup. In the web app, use the same label filters on the channel.
 
 Hive verifies the HMAC-SHA256 signature over the raw body before parsing
 JSON. It stores selected PR fields and skips the PR description. A 202
-confirms a durable queue update. A 201 confirms an immediate publication. For seven days,
+confirms a durable queue update or a published merge with debounce enabled.
+A 201 confirms publication with debounce disabled. For seven days,
 a repeated delivery UUID or identical body digest returns 204. Ignored
 events and repositories also return 204.
 

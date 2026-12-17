@@ -105,7 +105,16 @@ func (c *command) queueGitHub(req api.Request, policy GitHubPolicy) (bool, error
 	}
 	switch action {
 	case "closed", "converted_to_draft":
-		return clear(true)
+		if _, err := clear(true); err != nil || action != "closed" || labels["state"] != "merged" {
+			return false, err
+		}
+		// Control events bypass event filtering. Resolve the actual merge
+		// destination before publishing, independently of the reviewed SHA.
+		req.Channel = policy.Destination(repo, action)
+		if req.Channel == "" {
+			return false, nil
+		}
+		return c.sendGitHub(req)
 	case "review_requested":
 		if body == nil {
 			return false, nil
