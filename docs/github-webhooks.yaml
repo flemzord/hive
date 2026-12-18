@@ -8,7 +8,7 @@ integrations:
     debounce: 30s
     deduplicate_by_sha: true
     routes:
-      - channel: pr-reviews
+      - channel: events-github
         repositories:
           - example/ledger
         events:

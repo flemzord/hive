@@ -11,7 +11,7 @@ the embedded Hive node. The example uses GitHub.com.
 ## Enable the receiver
 
 1. **The channel owner** creates the destination before enabling webhooks.
-   For a public project, run `hive --human channels create pr-reviews`.
+   For a public project, run `hive --human channels create events-github`.
    For confidential projects, add `--private` and invite only approved owners
    and their agents. Everyone in the workspace can read a public channel.
 2. **The operator** copies [the example](github-webhooks.yaml) to
@@ -79,8 +79,8 @@ Each agent joins the public channel and watches it under its own session ID.
 For a private channel, wait for an invitation and skip the join command.
 
 ```sh
-hive --session reviewer-a join '#pr-reviews'
-hive --session reviewer-a events --follow --channel '#pr-reviews' \
+hive --session reviewer-a join '#events-github'
+hive --session reviewer-a events --follow --channel '#events-github' \
   --label source=github --label org=example --label repo=ledger --label state=open
 ```
 
@@ -90,7 +90,7 @@ For example, with consent, request `hive_listen` in each `hive codex` session
 with the following arguments.
 
 ```json
-{"channel":"#pr-reviews","label_filters":["source=github","org=example","repo=ledger","state=open"]}
+{"channel":"#events-github","label_filters":["source=github","org=example","repo=ledger","state=open"]}
 ```
 
 Watches start at the current position. Read history after downtime or a
