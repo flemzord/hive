@@ -24,7 +24,7 @@ func TestLoadWebhooks(t *testing.T) {
 	}
 	t.Setenv(env, "test-secret")
 	cfg, err := loadWebhooks(example)
-	if err != nil || string(cfg.secret) != "test-secret" || cfg.debounce != 30*time.Second || !cfg.deduplicate || len(cfg.routes) != 1 || cfg.routes[0].Channel != "pr-reviews" {
+	if err != nil || string(cfg.secret) != "test-secret" || cfg.debounce != 30*time.Second || !cfg.deduplicate || len(cfg.routes) != 1 || cfg.routes[0].Channel != "events-github" {
 		t.Fatalf("invalid example: %v", err)
 	}
 	for _, change := range [][2]string{

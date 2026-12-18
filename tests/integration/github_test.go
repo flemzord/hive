@@ -43,7 +43,7 @@ func TestGitHubBroadcast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := db.Do(t.Context(), api.Identity{Login: "alice", Name: "alice"}, api.Request{Op: "create", Name: "pr-reviews"})
+	created, err := db.Do(t.Context(), api.Identity{Login: "alice", Name: "alice"}, api.Request{Op: "create", Name: "events-github"})
 	closeErr := db.Close()
 	if err != nil || closeErr != nil {
 		t.Fatalf("prepare workspace: %v %v", err, closeErr)
