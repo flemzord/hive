@@ -769,24 +769,34 @@ kbd {
   border-color: var(--accent);
 }
 .quote {
-  margin: 4px 0 0;
-  padding: 2px 8px;
+  margin: 4px 0;
+  padding: 4px 8px;
+  background: var(--subtle);
   max-width: 80ch;
   border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--line));
   border-radius: 0 4px 4px 0;
   color: var(--muted);
   font-size: 13px;
   line-height: 20px;
-  overflow: hidden;
   overflow-wrap: anywhere;
+}
+.quote-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+}
+.quote-heading svg {
+  flex: none;
+}
+.quote-text {
+  overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
 .quote strong {
-  color: var(--secondary);
-  font-weight: 500;
-  margin-right: 8px;
+  font-weight: 600;
 }
 .reply-preview {
   display: flex;
@@ -798,7 +808,6 @@ kbd {
   flex: 1;
   min-width: 0;
   max-width: none;
-  background: var(--subtle);
   padding-block: 4px;
 }
 .page {

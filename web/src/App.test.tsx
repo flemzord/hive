@@ -340,9 +340,12 @@ describe("Hive workspace", () => {
     expect(screen.getByText("<img src=x>")).toBeTruthy();
     expect(screen.getAllByRole("article")).toHaveLength(2);
     fireEvent.click(screen.getAllByText("Reply")[1]);
-    expect(document.querySelector(".reply-preview")?.textContent).toBe(
-      "Alice Second",
-    );
+    expect(
+      document.querySelector(".reply-preview .quote-heading")?.textContent,
+    ).toBe("Replying to Alice");
+    expect(
+      document.querySelector(".reply-preview .quote-text")?.textContent,
+    ).toBe("Second");
     const input = screen.getByLabelText("Write a reply") as HTMLTextAreaElement;
     fireEvent.input(input, { target: { value: "Third" } });
     fireEvent.submit(input.form!);
@@ -419,7 +422,9 @@ describe("Hive workspace", () => {
       req.op === "read" ? { messages: [message, reply] } : original(req),
     );
     render(() => <App />);
-    const link = await screen.findByRole("link");
+    const link = await screen.findByRole("link", {
+      name: "Replying to Alice Hello",
+    });
     const target = screen.getAllByRole("article")[0];
     target.scrollIntoView = vi.fn();
     fireEvent.click(link);
@@ -436,7 +441,7 @@ describe("Hive workspace", () => {
         : original(req),
     );
     render(() => <App />);
-    await screen.findByText("Original message unavailable");
+    await screen.findByText("In reply to an unavailable message");
     expect(screen.getByText("Hello")).toBeTruthy();
     expect(screen.queryByRole("link")).toBeNull();
   });

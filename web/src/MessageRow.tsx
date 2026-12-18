@@ -12,15 +12,21 @@ export function Quote(props: {
 }) {
   return (
     <blockquote class="quote">
-      <Show when={props.quote} fallback="Original message unavailable">
-        {(quote) => (
-          <>
-            <strong>
-              {props.person(quote().author_id)?.name || "Unknown participant"}
-            </strong>{" "}
-            <span>{quote().text}</span>
-          </>
-        )}
+      <div class="quote-heading">
+        <Reply size={14} aria-hidden="true" />
+        <Show when={props.quote} fallback="In reply to an unavailable message">
+          {(quote) => (
+            <span>
+              Replying to{" "}
+              <strong>
+                {props.person(quote().author_id)?.name || "Unknown participant"}
+              </strong>
+            </span>
+          )}
+        </Show>
+      </div>
+      <Show when={props.quote}>
+        {(quote) => <span class="quote-text">{quote().text}</span>}
       </Show>
     </blockquote>
   );
