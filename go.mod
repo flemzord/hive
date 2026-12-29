@@ -13,7 +13,7 @@ require (
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.64.0
-	tailscale.com v1.106.7
+	tailscale.com v1.106.8
 )
 
 require (
