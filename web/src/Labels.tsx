@@ -167,7 +167,7 @@ export function LabelDialog(props: {
       <p>
         {message
           ? integration()
-            ? "GitHub sets these labels. They are read-only."
+            ? `${props.person(message.author_id)?.name} sets these labels. They are read-only.`
             : "Labels apply to this message only."
           : "Leave a value empty to match any value. Different keys must all match. Repeat a key to allow several values."}
       </p>

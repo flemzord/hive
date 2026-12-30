@@ -182,6 +182,13 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 			}
 			hooks.routes[i].Channel = id
 		}
+		for i, route := range hooks.incidentRoutes {
+			id, err := db.IncidentIODestination(ctx, route.Channel)
+			if err != nil {
+				return fmt.Errorf("resolve incident.io channel %q: %w", route.Channel, err)
+			}
+			hooks.incidentRoutes[i].Channel = id
+		}
 	}
 
 	var ln net.Listener
@@ -248,7 +255,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) error {
 		// ListenFunnel already wraps connections in TLS. Serve closes the
 		// listener and removes the Funnel advertisement before node.Close.
 		serving.Go(func() { stopped <- receiver.Serve(public) })
-		log.Info("GitHub webhook ready", "url", url)
+		if len(hooks.routes) > 0 {
+			log.Info("GitHub webhook ready", "url", url+"/webhooks/github")
+		}
+		if len(hooks.incidentRoutes) > 0 {
+			log.Info("incident.io webhook ready", "url", url+"/webhooks/incidentio")
+		}
 	}
 	go app.Maintain(ctx)
 	serving.Go(func() {

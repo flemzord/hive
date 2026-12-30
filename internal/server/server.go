@@ -257,11 +257,20 @@ func (s *Server) Maintain(ctx context.Context) {
 // sends, wake browser and agent streams only after a successful commit.
 func (s *Server) PublishGitHub(ctx context.Context, delivery, digest string, req api.Request) (bool, error) {
 	created, err := s.db.PublishGitHub(ctx, delivery, digest, req)
+	return s.deliveryResult(ctx, "GitHub", delivery, created, err)
+}
+
+func (s *Server) PublishIncidentIO(ctx context.Context, delivery, digest string, req api.Request) (bool, error) {
+	created, err := s.db.PublishIncidentIO(ctx, delivery, digest, req)
+	return s.deliveryResult(ctx, "incident.io", delivery, created, err)
+}
+
+func (s *Server) deliveryResult(ctx context.Context, source, delivery string, created bool, err error) (bool, error) {
 	if err != nil {
-		s.log.ErrorContext(ctx, "GitHub delivery failed", "delivery", delivery, "result", fault(err).Code)
+		s.log.ErrorContext(ctx, source+" delivery failed", "delivery", delivery, "result", fault(err).Code)
 	} else if created {
 		s.notify()
-		s.log.InfoContext(ctx, "GitHub delivery committed", "delivery", delivery)
+		s.log.InfoContext(ctx, source+" delivery committed", "delivery", delivery)
 	}
 	return created, err
 }

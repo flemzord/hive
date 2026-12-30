@@ -101,7 +101,7 @@ func TestGitHubDeduplication(t *testing.T) {
 		t.Fatal("message did not expire")
 	}
 	check("one", first, false, false)
-	f.advance(githubDeliveryRetention - 48*time.Hour)
+	f.advance(deliveryRetention - 48*time.Hour)
 	check("one", first, true, false)
 	alice.do(api.Request{Op: "archive", Channel: ch})
 	if _, err := f.e.GitHubDestination(t.Context(), ch); err == nil {

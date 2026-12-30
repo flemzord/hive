@@ -63,7 +63,7 @@ func mergeReview(prev, incoming api.Request, meta reviewMetadata) (api.Request, 
 }
 
 func (e *Engine) QueueGitHub(ctx context.Context, delivery, digest string, req api.Request, policy GitHubPolicy) (bool, error) {
-	return e.acceptGitHub(ctx, delivery, digest, req, &policy)
+	return e.acceptDelivery(ctx, githubID, delivery, digest, req, &policy)
 }
 
 func (c *command) queueGitHub(req api.Request, policy GitHubPolicy) (bool, error) {
@@ -114,7 +114,7 @@ func (c *command) queueGitHub(req api.Request, policy GitHubPolicy) (bool, error
 		if req.Channel == "" {
 			return false, nil
 		}
-		return c.sendGitHub(req)
+		return c.sendIntegration(githubID, req)
 	case "review_requested":
 		if body == nil {
 			return false, nil

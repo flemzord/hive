@@ -11,13 +11,12 @@ type funnelNode interface {
 }
 
 func listenWebhooks(cfg config, node funnelNode, address string) (net.Listener, string, error) {
-	const path = "/webhooks/github"
 	if cfg.dev {
 		ln, err := net.Listen("tcp", cfg.webhookListen)
 		if err != nil {
 			return nil, "", err
 		}
-		return ln, "http://" + ln.Addr().String() + path, nil
+		return ln, "http://" + ln.Addr().String(), nil
 	}
 	// Up clears persisted Serve configuration on startup. Only this
 	// listener accepts Funnel traffic, never Hive's tailnet-only :443.
@@ -26,5 +25,5 @@ func listenWebhooks(cfg config, node funnelNode, address string) (net.Listener, 
 	if err != nil {
 		return nil, "", err
 	}
-	return ln, address + port + path, nil
+	return ln, address + port, nil
 }

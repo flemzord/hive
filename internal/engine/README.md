@@ -22,9 +22,10 @@ those agents' notifications for that channel. Reading with `read` neither
 advances the read cursor nor acknowledges notifications.
 
 The webhook receiver targets the channel selected by the
-server operator. The integration (`i:github`) has no login or membership.
-Only this sender can set `source=github`. Its labels are immutable. GitHub
-text cannot trigger mentions. Subscribers receive normal label transitions.
+server operator. Integrations have no sign-in or membership. Only
+`i:github` and `i:incidentio` can set their respective source labels.
+Their labels are immutable. Webhook text cannot trigger mentions.
+Subscribers receive normal label transitions.
 Hive commits delivery keys together with the message or pending review.
 The delivery ID and signed body digest expire after seven days.
 With debounce enabled, the worker commits publication, queue removal,

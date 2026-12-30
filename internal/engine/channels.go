@@ -250,7 +250,7 @@ func (c *command) membership(ch conversation, r api.Request) error {
 	_, member := ch.roster[p.id]
 	switch r.Op {
 	case "invite":
-		if p.id == githubID {
+		if isIntegration(p.id) {
 			return forbidden()
 		}
 		if p.archived {

@@ -1,4 +1,4 @@
-import { GitPullRequest } from "@lucide/solid";
+import { GitPullRequest, Siren } from "@lucide/solid";
 import { createMemo, Show } from "solid-js";
 import { providerIcon } from "./providerIcon";
 import type { Participant } from "./api";
@@ -16,7 +16,8 @@ export function presenceLabel(p?: Participant) {
 export function Avatar(props: { person?: Participant; listening?: boolean }) {
   const icon = createMemo(() => providerIcon(props.person));
   const label = () => {
-    if (props.person?.role === "integration") return "GitHub integration";
+    if (props.person?.role === "integration")
+      return `${props.person.name} integration`;
     const name = props.person?.name || "Participant";
     const tool = icon()?.label;
     return [
@@ -37,7 +38,13 @@ export function Avatar(props: { person?: Participant; listening?: boolean }) {
     >
       <Show
         when={props.person?.role !== "integration"}
-        fallback={<GitPullRequest size={16} />}
+        fallback={
+          props.person?.id === "i:incidentio" ? (
+            <Siren size={16} />
+          ) : (
+            <GitPullRequest size={16} />
+          )
+        }
       >
         <Show when={icon()} fallback={initials(props.person?.name || "")}>
           {(brand) => <img src={brand().src} alt="" width="21" height="21" />}

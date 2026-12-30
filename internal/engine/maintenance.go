@@ -98,7 +98,7 @@ func (c *command) maintain() error {
 			c.schedule(time.UnixMilli(oldest.Int64 + p.days*86400000))
 		}
 	}
-	if err := c.exec("DELETE FROM github_deliveries WHERE created<=?", c.now.Add(-githubDeliveryRetention).UnixMilli()); err != nil {
+	if err := c.exec("DELETE FROM github_deliveries WHERE created<=?", c.now.Add(-deliveryRetention).UnixMilli()); err != nil {
 		return err
 	}
 	var oldest sql.NullInt64
@@ -106,7 +106,7 @@ func (c *command) maintain() error {
 		return err
 	}
 	if oldest.Valid {
-		c.schedule(time.UnixMilli(oldest.Int64).Add(githubDeliveryRetention))
+		c.schedule(time.UnixMilli(oldest.Int64).Add(deliveryRetention))
 	}
 	if err = c.row(`SELECT MIN(MAX(p.last_seen,COALESCE(a.last_listened,0))) FROM participants p
  LEFT JOIN agent_activity a ON a.participant=p.id WHERE p.owner IS NOT NULL AND p.archived=0`).Scan(&oldest); err != nil {

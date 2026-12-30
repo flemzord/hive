@@ -9,11 +9,21 @@ import (
 )
 
 const githubID = "i:github"
-const githubDeliveryRetention = 7 * 24 * time.Hour
+const incidentioID = "i:incidentio"
+const deliveryRetention = 7 * 24 * time.Hour
 
-// GitHubDestination pins a configured channel before opening the receiver.
-// Register the integration here so directory changes never reveal private deliveries.
+func isIntegration(id string) bool { return id == githubID || id == incidentioID }
+
+func (e *Engine) IncidentIODestination(ctx context.Context, ref string) (string, error) {
+	return e.integrationDestination(ctx, ref, incidentioID, "incident.io")
+}
+
 func (e *Engine) GitHubDestination(ctx context.Context, ref string) (string, error) {
+	return e.integrationDestination(ctx, ref, githubID, "GitHub")
+}
+
+// Pin channels and register senders at startup so directory changes never reveal private deliveries.
+func (e *Engine) integrationDestination(ctx context.Context, ref, actor, name string) (string, error) {
 	if err := e.mu.enter(ctx); err != nil {
 		return "", err
 	}
@@ -28,8 +38,10 @@ func (e *Engine) GitHubDestination(ctx context.Context, ref string) (string, err
 			return invalid("channel is archived")
 		}
 		id = ch.v.ID
+		// Ownerless participants need a unique login and an empty session.
+		// Authentication trims logins, so a leading space is unreachable.
 		return c.exec(`INSERT INTO participants(id,login,name,handle,last_seen,status)
- VALUES(?,'','GitHub','github:integration',0,'offline') ON CONFLICT(id) DO NOTHING`, githubID)
+ VALUES(?,?,?,?,0,'offline') ON CONFLICT(id) DO NOTHING`, actor, " "+actor, name, strings.TrimPrefix(actor, "i:")+":integration")
 	})
 	return id, err
 }
@@ -38,17 +50,27 @@ func (e *Engine) GitHubDestination(ctx context.Context, ref string) (string, err
 // operator chooses the destination, never the webhook payload. A false result
 // without an error means the delivery was already committed.
 func (e *Engine) PublishGitHub(ctx context.Context, delivery, digest string, req api.Request) (bool, error) {
-	return e.acceptGitHub(ctx, delivery, digest, req, nil)
+	return e.acceptDelivery(ctx, githubID, delivery, digest, req, nil)
 }
 
-func (e *Engine) acceptGitHub(ctx context.Context, delivery, digest string, req api.Request, policy *GitHubPolicy) (bool, error) {
-	if !strings.HasPrefix(req.Channel, "c:") || !validLabel(delivery, 128) || len(digest) != 64 || req.Labels["source"] != "github" || req.ReplyTo != "" {
-		return false, invalid("invalid GitHub delivery")
+func (e *Engine) PublishIncidentIO(ctx context.Context, delivery, digest string, req api.Request) (bool, error) {
+	return e.acceptDelivery(ctx, incidentioID, delivery, digest, req, nil)
+}
+
+func (e *Engine) acceptDelivery(ctx context.Context, actor, delivery, digest string, req api.Request, policy *GitHubPolicy) (bool, error) {
+	if !strings.HasPrefix(req.Channel, "c:") || !validLabel(delivery, 128) || len(digest) != 64 || "i:"+req.Labels["source"] != actor || req.ReplyTo != "" {
+		return false, invalid("invalid webhook delivery")
 	}
 	if err := e.mu.enter(ctx); err != nil {
 		return false, err
 	}
 	defer e.mu.Unlock()
+	// Keep existing GitHub keys intact across upgrades. Namespace both keys
+	// for other integrations in the original delivery table.
+	if actor != githubID {
+		delivery = actor + ":" + delivery
+		digest = actor + ":" + digest
+	}
 	var accepted bool
 	err := e.transaction(ctx, func(c *command) error {
 		if err := c.maintainIfDue(); err != nil {
@@ -65,23 +87,23 @@ func (e *Engine) acceptGitHub(ctx context.Context, delivery, digest string, req 
 		if err != nil || n == 0 {
 			return err
 		}
-		c.schedule(c.now.Add(githubDeliveryRetention))
+		c.schedule(c.now.Add(deliveryRetention))
 		if policy != nil {
 			accepted, err = c.queueGitHub(req, *policy)
 			return err
 		}
-		accepted, err = c.sendGitHub(req)
+		accepted, err = c.sendIntegration(actor, req)
 		return err
 	})
 	return accepted && err == nil, err
 }
 
-func (c *command) sendGitHub(req api.Request) (bool, error) {
+func (c *command) sendIntegration(actor string, req api.Request) (bool, error) {
 	ch, err := c.conversation(req.Channel)
 	if err != nil {
 		return false, err
 	}
-	c.actor = person{id: githubID}
+	c.actor = person{id: actor}
 	_, err = c.send(ch, api.Request{Op: "send", Text: req.Text, Metadata: req.Metadata, Labels: req.Labels})
 	return err == nil, err
 }
