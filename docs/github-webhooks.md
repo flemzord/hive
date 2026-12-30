@@ -6,7 +6,9 @@ posts a review or needs a GitHub access token.
 
 The web app, HTTP API and gRPC stay on the tailnet on port 443. When enabled,
 Tailscale Funnel makes only `POST /webhooks/github` public on port 8443 of
-the embedded Hive node. The example uses GitHub.com.
+the embedded Hive node for this configuration. You can also enable
+[incident.io](incidentio-webhooks.md) on the same listener. The example
+uses GitHub.com.
 
 ## Enable the receiver
 

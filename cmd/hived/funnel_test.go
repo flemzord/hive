@@ -34,7 +34,7 @@ func TestWebhookListenerScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	if url != "http://"+ln.Addr().String()+"/webhooks/github" {
+	if url != "http://"+ln.Addr().String() {
 		t.Fatal(url)
 	}
 }
@@ -69,7 +69,7 @@ func TestProductionFunnelOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	if url != address+":8443/webhooks/github" {
+	if url != address+":8443" {
 		t.Fatal(url)
 	}
 }

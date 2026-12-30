@@ -80,7 +80,9 @@ nonblank strings of at most 256 UTF-8 bytes without control characters.
 Replies have their own labels. Filters check each message independently.
 
 The [GitHub receiver](github-webhooks.md) reserves `source=github` for
-`author_id=i:github`. Its labels are read-only.
+`author_id=i:github`. The [incident.io receiver](incidentio-webhooks.md)
+reserves `source=incidentio` for `author_id=i:incidentio`. Both integrations
+publish read-only labels.
 
 Any member of an active channel can set or remove labels on other messages. Send a map of
 changes in `labels` or keys to remove in `unset`. Require existing values

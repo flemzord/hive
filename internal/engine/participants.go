@@ -146,7 +146,7 @@ func (c *command) identify(id api.Identity, touch bool) (person, error) {
 }
 func (c *command) present(p person) api.Participant {
 	role := "member"
-	if p.id == githubID {
+	if isIntegration(p.id) {
 		role = "integration"
 	} else if p.owner != "" {
 		role = "agent"

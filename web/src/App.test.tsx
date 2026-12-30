@@ -291,35 +291,38 @@ describe("Hive workspace", () => {
     );
     expect(screen.getByText("Older message")).toBeTruthy();
   });
-  it("identifies GitHub deliveries and keeps their labels filterable but read-only", async () => {
+  it.each([
+    ["github", "GitHub"],
+    ["incidentio", "incident.io"],
+  ])("keeps %s delivery labels filterable but read-only", async (source, name) => {
     const original = vi.mocked(action).getMockImplementation()!;
-    const github = {
+    const integration = {
       ...me,
-      id: "i:github",
-      name: "GitHub",
-      handle: "github:integration",
+      id: `i:${source}`,
+      name,
+      handle: `${source}:integration`,
       role: "integration",
     };
     vi.mocked(action).mockImplementation(async (req) => {
       if (req.op === "state")
-        return { ...(await original(req)), participants: [me, github] };
+        return { ...(await original(req)), participants: [me, integration] };
       if (req.op === "read")
         return {
           messages: [
             {
               ...message,
-              author_id: github.id,
-              labels: { source: "github", repo: "ledger" },
+              author_id: integration.id,
+              labels: { source },
             },
           ],
         };
       return original(req);
     });
     render(() => <App />);
-    expect(await screen.findByText("GitHub")).toBeTruthy();
-    expect(screen.getByTitle("Filter by repo=ledger")).toBeTruthy();
+    expect(await screen.findByText(name)).toBeTruthy();
+    expect(screen.getByTitle(`Filter by source=${source}`)).toBeTruthy();
     fireEvent.click(screen.getByText("Labels"));
-    expect(await screen.findByText(/GitHub sets these labels/)).toBeTruthy();
+    expect(await screen.findByText(`${name} sets these labels. They are read-only.`)).toBeTruthy();
     expect(screen.queryByText("Save labels")).toBeNull();
     expect(screen.getByText("Reply")).toBeTruthy();
   });

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,43 @@ func TestLoadWebhooks(t *testing.T) {
 		}
 		if _, err := loadWebhooks(path); err == nil {
 			t.Errorf("accepted %q", change)
+		}
+	}
+}
+
+func TestIncidentIOWebhooks(t *testing.T) {
+	const env = "HIVE_INCIDENTIO_WEBHOOK_SECRET"
+	path := filepath.Join("..", "..", "docs", "incidentio-webhooks.yaml")
+	for _, secret := range []string{"", "whsec_", "whsec_!", "a2V5"} {
+		t.Setenv(env, secret)
+		if _, err := loadWebhooks(path); err == nil {
+			t.Fatal("accepted invalid signing secret")
+		}
+	}
+	t.Setenv(env, "whsec_a2V5")
+	cfg, err := loadWebhooks(path)
+	if err != nil || len(cfg.incidentRoutes) != 2 || string(cfg.incidentKey) != "key" || len(cfg.routes) != 0 {
+		t.Fatal(err)
+	}
+	handler := cfg.handler(nil, nil)
+	for path, want := range map[string]int{"/webhooks/github": 404, "/webhooks/incidentio": 405, "/api/v1/action": 404} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != want {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range [][2]string{{"events-alerts", "bad channel"}, {"alert.firing", "alert.unknown"}, {"incidentio:", "unexpected:"}} {
+		bad := filepath.Join(t.TempDir(), "bad.yaml")
+		if err := os.WriteFile(bad, []byte(strings.Replace(string(data), change[0], change[1], 1)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadWebhooks(bad); err == nil {
+			t.Fatal(change)
 		}
 	}
 }

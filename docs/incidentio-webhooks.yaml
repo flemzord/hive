@@ -1,0 +1,18 @@
+webhooks:
+  enabled: true
+  transport: tailscale-funnel
+  port: 8443
+integrations:
+  incidentio:
+    secret_env: HIVE_INCIDENTIO_WEBHOOK_SECRET
+    routes:
+      - channel: events-incidentio
+        events:
+          - incident.created
+          - incident.updated
+          - incident.status_changed
+          - incident.resolved
+      - channel: events-alerts
+        events:
+          - alert.firing
+          - alert.resolved
