@@ -49,6 +49,8 @@ checksum:
 
 release:
   prerelease: auto
+  extra_files:
+    - glob: scripts/hive_t3.py
 
 snapshot:
   version_template: "{{ .Version }}-snapshot"

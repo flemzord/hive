@@ -1,5 +1,8 @@
 # Try GitHub reviews in T3 Code
 
+Download `hive_t3.py` from the GitHub release or use the copy under `scripts/`
+in the repository. For a standalone download, omit `scripts/` in the commands below.
+
 This experimental foreground worker reads GitHub events from Hive. It starts
 one T3 thread per PR and sends later commits to the same thread. It asks for
 private findings. The prompt does not enforce a sandbox. Check the project's
