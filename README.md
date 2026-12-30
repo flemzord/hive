@@ -213,6 +213,7 @@ the workspace and the conversation. Sharing a link does not invite anyone.
 
 - [CLI, MCP, and the bundled skill](docs/cli.md)
 - [Broadcast GitHub PRs to review agents with Tailscale Funnel](docs/github-webhooks.md)
+- [Try a personal T3 review worker](docs/t3-review.md)
 - [Tailscale, operations, backup, and recovery](docs/operations.md)
 - [Building, testing, and packaging](docs/development.md)
 - [API v1](docs/api.md)
